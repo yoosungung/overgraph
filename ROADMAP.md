@@ -75,10 +75,10 @@
 
 성공: `MATCH` 1-hop(정/역방향, 멀티엣지 포함) + `WHERE`/`RETURN`/집계/`ORDER BY`/`SKIP`/`LIMIT`이 고정 세대(`mapping.json`)와 타깃 수화로 기대 행을 반환한다. 쓰기 Cypher와 미지원 구문은 거절한다.
 
-- [ ] 순수 Rust 수작업 재귀 하강 읽기 파서(EBNF 고정) · 고정 세대 `mapping.json` 바인딩
-- [ ] 세대 pin, 정방향/`OnceLock` 역방향 1-hop, `edge_ordinal` 기반 노드·엣지 키 수화(누락 키 drop+경고, 3-valued NULL 일치)
-- [ ] 단일 변수 `AND` 시작점 푸시다운, 집계(`count`/`sum`/`avg`/`collect`), `DISTINCT`, `ORDER BY`/`SKIP`/`LIMIT`
-- [ ] 엔진 라이브러리 테스트(Bolt는 M6)
+- [x] 순수 Rust 수작업 재귀 하강 읽기 파서(EBNF 고정) · 고정 세대 `mapping.json` 바인딩
+- [x] 세대 pin, 정방향/`OnceLock` 역방향 1-hop, `edge_ordinal` 기반 노드·엣지 키 수화(누락 키 drop+경고, 3-valued NULL 일치)
+- [x] 단일 변수 `AND` 시작점 푸시다운, 집계(`count`/`sum`/`avg`/`collect`), `DISTINCT`, `ORDER BY`/`SKIP`/`LIMIT`
+- [x] 엔진 라이브러리 테스트(Bolt는 M6)
 
 ### M5 — 체인 `MATCH` 및 bounded 멀티홉 (`crates/engine/`)
 

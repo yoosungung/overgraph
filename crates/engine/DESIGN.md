@@ -6,7 +6,12 @@ Bolt 비종속 읽기 Cypher 실행 라이브러리 내부 설계. 컴포넌트 
 
 - 내부 의존: `overgraph-mapping`, `overgraph-target`, `overgraph-index`.
 - 네트워크/Bolt 프로토콜 의존성이 없다. M4–M5 단계에서 라이브러리 테스트로 먼저 검증한다.
-- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M4 첫 코드 도입 시 추가한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-engine
+```
 
 ## 예정 모듈
 

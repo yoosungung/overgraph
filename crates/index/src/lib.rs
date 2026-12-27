@@ -9,7 +9,7 @@ pub mod publish;
 
 pub use csc::{build_csr, CompactCsr, EdgeIndex};
 pub use error::IndexError;
-pub use key_codec::{encode_key, CanonicalKey};
+pub use key_codec::{decode_key, encode_key, CanonicalKey};
 pub use key_table::KeyTable;
 pub use loader::{pin_current, pin_generation, PinnedGeneration};
 pub use manifest::Manifest;

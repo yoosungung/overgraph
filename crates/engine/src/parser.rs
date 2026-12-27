@@ -1,0 +1,662 @@
+use crate::error::EngineError;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Dir {
+    Out,
+    In,
+}
+
+#[derive(Debug, Clone)]
+pub struct NodePat {
+    pub var: Option<String>,
+    pub label: Option<String>,
+    pub props: Vec<(String, Lit)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RelPat {
+    pub var: Option<String>,
+    pub rel_type: String,
+    pub dir: Dir,
+}
+
+#[derive(Debug, Clone)]
+pub struct Hop {
+    pub start: NodePat,
+    pub rel: RelPat,
+    pub end: NodePat,
+}
+
+#[derive(Debug, Clone)]
+pub enum Lit {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    String(String),
+    Param(String),
+}
+
+#[derive(Debug, Clone)]
+pub enum Expr {
+    Prop {
+        var: String,
+        prop: String,
+    },
+    Lit(Lit),
+    Not(Box<Expr>),
+    And(Box<Expr>, Box<Expr>),
+    Or(Box<Expr>, Box<Expr>),
+    Cmp {
+        op: CmpOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    IsNull {
+        expr: Box<Expr>,
+        negated: bool,
+    },
+    StartsWith {
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    In {
+        left: Box<Expr>,
+        list: Vec<Expr>,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+}
+
+#[derive(Debug, Clone)]
+pub enum ReturnItem {
+    Prop {
+        var: String,
+        prop: String,
+        alias: String,
+    },
+    Agg {
+        func: AggFunc,
+        arg: Option<(String, String)>,
+        alias: String,
+    },
+    CountStar {
+        alias: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum AggFunc {
+    Count,
+    Sum,
+    Avg,
+    Collect,
+}
+
+#[derive(Debug, Clone)]
+pub struct Query {
+    pub hop: Hop,
+    pub where_clause: Option<Expr>,
+    pub distinct: bool,
+    pub returns: Vec<ReturnItem>,
+    pub order_by: Vec<(String, bool)>,
+    pub skip: Option<u64>,
+    pub limit: Option<u64>,
+}
+
+struct Parser<'a> {
+    s: &'a str,
+    i: usize,
+}
+
+pub fn parse(input: &str) -> Result<Query, EngineError> {
+    let mut p = Parser { s: input, i: 0 };
+    p.skip();
+    p.keyword("MATCH")?;
+    let hop = p.hop()?;
+    p.skip();
+    let where_clause = if p.try_keyword("WHERE") {
+        Some(p.expr()?)
+    } else {
+        None
+    };
+    p.skip();
+    p.keyword("RETURN")?;
+    let distinct = p.try_keyword("DISTINCT");
+    if p.try_star() {
+        return Err(EngineError::Parse("RETURN * is rejected".into()));
+    }
+    let mut returns = vec![p.return_item()?];
+    loop {
+        p.skip();
+        if !p.try_char(',') {
+            break;
+        }
+        returns.push(p.return_item()?);
+    }
+    p.skip();
+    let mut order_by = Vec::new();
+    if p.try_keyword("ORDER") {
+        p.keyword("BY")?;
+        loop {
+            p.skip();
+            let mut name = p.ident()?;
+            if p.try_char('.') {
+                name.push('.');
+                name.push_str(&p.ident()?);
+            }
+            p.skip();
+            let desc = if p.try_keyword("DESC") {
+                true
+            } else {
+                let _ = p.try_keyword("ASC");
+                false
+            };
+            order_by.push((name, desc));
+            p.skip();
+            if !p.try_char(',') {
+                break;
+            }
+        }
+    }
+    p.skip();
+    let skip = if p.try_keyword("SKIP") {
+        Some(p.uint()?)
+    } else {
+        None
+    };
+    p.skip();
+    let limit = if p.try_keyword("LIMIT") {
+        Some(p.uint()?)
+    } else {
+        None
+    };
+    p.skip();
+    if p.i != p.s.len() {
+        let rest = &p.s[p.i..];
+        if rest.to_uppercase().starts_with("CREATE")
+            || rest.to_uppercase().starts_with("MERGE")
+            || rest.to_uppercase().starts_with("SET")
+            || rest.to_uppercase().starts_with("DELETE")
+        {
+            return Err(EngineError::Parse("write clauses are rejected".into()));
+        }
+        return Err(EngineError::Parse(format!("unexpected input: {rest}")));
+    }
+    Ok(Query {
+        hop,
+        where_clause,
+        distinct,
+        returns,
+        order_by,
+        skip,
+        limit,
+    })
+}
+
+impl<'a> Parser<'a> {
+    fn skip(&mut self) {
+        while let Some(c) = self.peek_char() {
+            if c.is_whitespace() {
+                self.i += c.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn peek_char(&self) -> Option<char> {
+        self.s[self.i..].chars().next()
+    }
+
+    fn try_char(&mut self, c: char) -> bool {
+        self.skip();
+        if self.peek_char() == Some(c) {
+            self.i += c.len_utf8();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn char(&mut self, c: char) -> Result<(), EngineError> {
+        if self.try_char(c) {
+            Ok(())
+        } else {
+            Err(EngineError::Parse(format!("expected '{c}'")))
+        }
+    }
+
+    fn try_star(&mut self) -> bool {
+        self.try_char('*')
+    }
+
+    fn keyword(&mut self, kw: &str) -> Result<(), EngineError> {
+        if self.try_keyword(kw) {
+            Ok(())
+        } else {
+            Err(EngineError::Parse(format!("expected {kw}")))
+        }
+    }
+
+    fn try_keyword(&mut self, kw: &str) -> bool {
+        self.skip();
+        let rest = &self.s[self.i..];
+        if rest.len() >= kw.len() && rest[..kw.len()].eq_ignore_ascii_case(kw) {
+            let after = rest[kw.len()..].chars().next();
+            if after
+                .map(|c| c.is_ascii_alphanumeric() || c == '_')
+                .unwrap_or(false)
+            {
+                return false;
+            }
+            self.i += kw.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn ident(&mut self) -> Result<String, EngineError> {
+        self.skip();
+        let start = self.i;
+        let mut chars = self.s[self.i..].chars();
+        let Some(first) = chars.next() else {
+            return Err(EngineError::Parse("expected identifier".into()));
+        };
+        if !(first.is_ascii_alphabetic() || first == '_') {
+            return Err(EngineError::Parse("expected identifier".into()));
+        }
+        self.i += first.len_utf8();
+        while let Some(c) = self.peek_char() {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                self.i += c.len_utf8();
+            } else {
+                break;
+            }
+        }
+        Ok(self.s[start..self.i].to_string())
+    }
+
+    fn uint(&mut self) -> Result<u64, EngineError> {
+        self.skip();
+        let start = self.i;
+        while self
+            .peek_char()
+            .map(|c| c.is_ascii_digit())
+            .unwrap_or(false)
+        {
+            self.i += 1;
+        }
+        if start == self.i {
+            return Err(EngineError::Parse("expected integer".into()));
+        }
+        self.s[start..self.i]
+            .parse()
+            .map_err(|_| EngineError::Parse("invalid integer".into()))
+    }
+
+    fn hop(&mut self) -> Result<Hop, EngineError> {
+        let start = self.node()?;
+        self.skip();
+        let (dir, rel) = if self.try_char('-') {
+            let rel = self.rel()?;
+            self.char('-')?;
+            self.char('>')?;
+            (Dir::Out, rel)
+        } else if self.s[self.i..].starts_with("<-") {
+            self.i += 2;
+            let rel = self.rel()?;
+            self.char('-')?;
+            (Dir::In, rel)
+        } else {
+            return Err(EngineError::Parse(
+                "undirected or missing relationship rejected".into(),
+            ));
+        };
+        let end = self.node()?;
+        Ok(Hop {
+            start,
+            rel: RelPat { dir, ..rel },
+            end,
+        })
+    }
+
+    fn node(&mut self) -> Result<NodePat, EngineError> {
+        self.char('(')?;
+        self.skip();
+        let var = if self.peek_char() == Some(':')
+            || self.peek_char() == Some(')')
+            || self.peek_char() == Some('{')
+        {
+            None
+        } else {
+            Some(self.ident()?)
+        };
+        self.skip();
+        let label = if self.try_char(':') {
+            Some(self.ident()?)
+        } else {
+            None
+        };
+        self.skip();
+        let mut props = Vec::new();
+        if self.try_char('{') {
+            loop {
+                self.skip();
+                if self.try_char('}') {
+                    break;
+                }
+                let k = self.ident()?;
+                self.char(':')?;
+                let v = self.lit()?;
+                props.push((k, v));
+                self.skip();
+                if self.try_char(',') {
+                    continue;
+                }
+                self.char('}')?;
+                break;
+            }
+        }
+        self.char(')')?;
+        Ok(NodePat { var, label, props })
+    }
+
+    fn rel(&mut self) -> Result<RelPat, EngineError> {
+        self.char('[')?;
+        self.skip();
+        let var = if self.peek_char() == Some(':') || self.peek_char() == Some(']') {
+            None
+        } else {
+            Some(self.ident()?)
+        };
+        self.skip();
+        if self.s[self.i..].starts_with('*') {
+            return Err(EngineError::Parse(
+                "variable-length paths are not in M4".into(),
+            ));
+        }
+        self.char(':')?;
+        let rel_type = self.ident()?;
+        self.skip();
+        if self.peek_char() == Some('|') {
+            return Err(EngineError::Parse(
+                "multiple relationship types rejected".into(),
+            ));
+        }
+        self.char(']')?;
+        Ok(RelPat {
+            var,
+            rel_type,
+            dir: Dir::Out,
+        })
+    }
+
+    fn return_item(&mut self) -> Result<ReturnItem, EngineError> {
+        self.skip();
+        if self.try_keyword("COUNT") {
+            self.char('(')?;
+            self.skip();
+            if self.try_star() {
+                self.char(')')?;
+                let alias = self.optional_alias("count(*)")?;
+                return Ok(ReturnItem::CountStar { alias });
+            }
+            let var = self.ident()?;
+            self.char('.')?;
+            let prop = self.ident()?;
+            self.char(')')?;
+            let alias = self.optional_alias(&format!("count({var}.{prop})"))?;
+            return Ok(ReturnItem::Agg {
+                func: AggFunc::Count,
+                arg: Some((var, prop)),
+                alias,
+            });
+        }
+        for (kw, func) in [
+            ("SUM", AggFunc::Sum),
+            ("AVG", AggFunc::Avg),
+            ("COLLECT", AggFunc::Collect),
+        ] {
+            if self.try_keyword(kw) {
+                self.char('(')?;
+                let var = self.ident()?;
+                self.char('.')?;
+                let prop = self.ident()?;
+                self.char(')')?;
+                let alias =
+                    self.optional_alias(&format!("{}({var}.{prop})", kw.to_ascii_lowercase()))?;
+                return Ok(ReturnItem::Agg {
+                    func,
+                    arg: Some((var, prop)),
+                    alias,
+                });
+            }
+        }
+        let var = self.ident()?;
+        if self.peek_char() != Some('.') {
+            return Err(EngineError::Parse(
+                "returning node/relationship objects is rejected".into(),
+            ));
+        }
+        self.char('.')?;
+        let prop = self.ident()?;
+        let alias = self.optional_alias(&format!("{var}.{prop}"))?;
+        Ok(ReturnItem::Prop { var, prop, alias })
+    }
+
+    fn optional_alias(&mut self, default: &str) -> Result<String, EngineError> {
+        self.skip();
+        if self.try_keyword("AS") {
+            self.ident()
+        } else {
+            Ok(default.to_string())
+        }
+    }
+
+    fn expr(&mut self) -> Result<Expr, EngineError> {
+        self.or_expr()
+    }
+
+    fn or_expr(&mut self) -> Result<Expr, EngineError> {
+        let mut left = self.and_expr()?;
+        while self.try_keyword("OR") {
+            let right = self.and_expr()?;
+            left = Expr::Or(Box::new(left), Box::new(right));
+        }
+        Ok(left)
+    }
+
+    fn and_expr(&mut self) -> Result<Expr, EngineError> {
+        let mut left = self.not_expr()?;
+        while self.try_keyword("AND") {
+            let right = self.not_expr()?;
+            left = Expr::And(Box::new(left), Box::new(right));
+        }
+        Ok(left)
+    }
+
+    fn not_expr(&mut self) -> Result<Expr, EngineError> {
+        if self.try_keyword("NOT") {
+            Ok(Expr::Not(Box::new(self.not_expr()?)))
+        } else {
+            self.cmp_expr()
+        }
+    }
+
+    fn cmp_expr(&mut self) -> Result<Expr, EngineError> {
+        let left = self.primary()?;
+        self.skip();
+        if self.try_keyword("IS") {
+            let negated = self.try_keyword("NOT");
+            self.keyword("NULL")?;
+            return Ok(Expr::IsNull {
+                expr: Box::new(left),
+                negated,
+            });
+        }
+        if self.try_keyword("STARTS") {
+            self.keyword("WITH")?;
+            let right = self.primary()?;
+            return Ok(Expr::StartsWith {
+                left: Box::new(left),
+                right: Box::new(right),
+            });
+        }
+        if self.try_keyword("IN") {
+            self.char('[')?;
+            let mut list = Vec::new();
+            loop {
+                self.skip();
+                if self.try_char(']') {
+                    break;
+                }
+                list.push(self.primary()?);
+                self.skip();
+                if self.try_char(',') {
+                    continue;
+                }
+                self.char(']')?;
+                break;
+            }
+            return Ok(Expr::In {
+                left: Box::new(left),
+                list,
+            });
+        }
+        let op = if self.try_str("<>") {
+            Some(CmpOp::Ne)
+        } else if self.try_str("<=") {
+            Some(CmpOp::Le)
+        } else if self.try_str(">=") {
+            Some(CmpOp::Ge)
+        } else if self.try_char('=') {
+            Some(CmpOp::Eq)
+        } else if self.try_char('<') {
+            Some(CmpOp::Lt)
+        } else if self.try_char('>') {
+            Some(CmpOp::Gt)
+        } else {
+            None
+        };
+        if let Some(op) = op {
+            let right = self.primary()?;
+            Ok(Expr::Cmp {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            })
+        } else {
+            Ok(left)
+        }
+    }
+
+    fn try_str(&mut self, s: &str) -> bool {
+        self.skip();
+        if self.s[self.i..].starts_with(s) {
+            self.i += s.len();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn primary(&mut self) -> Result<Expr, EngineError> {
+        self.skip();
+        if self.try_char('(') {
+            let e = self.expr()?;
+            self.char(')')?;
+            return Ok(e);
+        }
+        if matches!(self.peek_char(), Some('$' | '\'' | '"' | '-'))
+            || self
+                .peek_char()
+                .map(|c| c.is_ascii_digit())
+                .unwrap_or(false)
+            || self.looking_keyword("TRUE")
+            || self.looking_keyword("FALSE")
+            || self.looking_keyword("NULL")
+        {
+            return Ok(Expr::Lit(self.lit()?));
+        }
+        let var = self.ident()?;
+        self.char('.')?;
+        let prop = self.ident()?;
+        Ok(Expr::Prop { var, prop })
+    }
+
+    fn looking_keyword(&self, kw: &str) -> bool {
+        let rest = self.s[self.i..].trim_start();
+        rest.len() >= kw.len() && rest[..kw.len()].eq_ignore_ascii_case(kw)
+    }
+
+    fn lit(&mut self) -> Result<Lit, EngineError> {
+        self.skip();
+        if self.try_keyword("NULL") {
+            return Ok(Lit::Null);
+        }
+        if self.try_keyword("TRUE") {
+            return Ok(Lit::Bool(true));
+        }
+        if self.try_keyword("FALSE") {
+            return Ok(Lit::Bool(false));
+        }
+        if self.try_char('$') {
+            return Ok(Lit::Param(self.ident()?));
+        }
+        if self.peek_char() == Some('\'') || self.peek_char() == Some('"') {
+            let q = self.peek_char().unwrap();
+            self.i += 1;
+            let start = self.i;
+            while let Some(c) = self.peek_char() {
+                if c == q {
+                    let s = self.s[start..self.i].to_string();
+                    self.i += 1;
+                    return Ok(Lit::String(s));
+                }
+                self.i += c.len_utf8();
+            }
+            return Err(EngineError::Parse("unterminated string".into()));
+        }
+        let neg = self.try_char('-');
+        self.skip();
+        let start = self.i;
+        while self
+            .peek_char()
+            .map(|c| c.is_ascii_digit() || c == '.')
+            .unwrap_or(false)
+        {
+            self.i += 1;
+        }
+        if start == self.i {
+            return Err(EngineError::Parse("expected literal".into()));
+        }
+        let raw = &self.s[start..self.i];
+        if raw.contains('.') {
+            let mut v: f64 = raw
+                .parse()
+                .map_err(|_| EngineError::Parse("invalid float".into()))?;
+            if neg {
+                v = -v;
+            }
+            Ok(Lit::Float(v))
+        } else {
+            let mut v: i64 = raw
+                .parse()
+                .map_err(|_| EngineError::Parse("invalid int".into()))?;
+            if neg {
+                v = -v;
+            }
+            Ok(Lit::Int(v))
+        }
+    }
+}

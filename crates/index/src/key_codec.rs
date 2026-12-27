@@ -14,6 +14,62 @@ const TAG_TIMESTAMP: u8 = 7;
 const TAG_TIMESTAMPTZ: u8 = 8;
 const TAG_UUID: u8 = 9;
 
+pub fn decode_key(bytes: &[u8]) -> Result<Vec<TargetValue>, IndexError> {
+    let mut i = 0;
+    let mut out = Vec::new();
+    while i < bytes.len() {
+        let tag = bytes[i];
+        i += 1;
+        match tag {
+            TAG_BOOL => {
+                out.push(TargetValue::Bool(bytes[i] != 0));
+                i += 1;
+            }
+            TAG_INT => {
+                let n = i64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+                out.push(TargetValue::Int(n));
+                i += 8;
+            }
+            TAG_FLOAT => {
+                let n = f64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+                out.push(TargetValue::Float(n));
+                i += 8;
+            }
+            TAG_STRING | TAG_DECIMAL | TAG_DATE | TAG_TIMESTAMP | TAG_TIMESTAMPTZ => {
+                let (s, next) = read_str(bytes, i)?;
+                i = next;
+                out.push(TargetValue::String(s));
+            }
+            TAG_UUID => {
+                let u = uuid_from(&bytes[i..i + 16])?;
+                out.push(TargetValue::String(u));
+                i += 16;
+            }
+            _ => return Err(IndexError::Corrupt(format!("unknown key tag {tag}"))),
+        }
+    }
+    Ok(out)
+}
+
+fn read_str(bytes: &[u8], i: usize) -> Result<(String, usize), IndexError> {
+    let len = u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
+    let start = i + 4;
+    let s = String::from_utf8(bytes[start..start + len].to_vec())
+        .map_err(|e| IndexError::Corrupt(e.to_string()))?;
+    Ok((s, start + len))
+}
+
+fn uuid_from(bytes: &[u8]) -> Result<String, IndexError> {
+    if bytes.len() != 16 {
+        return Err(IndexError::Corrupt("bad uuid key".into()));
+    }
+    Ok(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+        bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    ))
+}
+
 pub fn encode_key(values: &[TargetValue]) -> Result<CanonicalKey, IndexError> {
     let mut out = Vec::new();
     for v in values {
