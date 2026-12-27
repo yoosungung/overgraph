@@ -1,0 +1,16 @@
+{
+  "kind": "table",
+  "name": "product",
+  "target": "dw",
+  "db": "dw",
+  "schema": "sales",
+  "table": "product",
+  "columns": [
+    { "name": "product_id", "type": "bigint", "nullable": false },
+    { "name": "product_name", "type": "varchar", "nullable": false }
+  ],
+  "pk": ["product_id"],
+  "fk": [],
+  "scope_filter": null,
+  "default_filter": null
+}

@@ -6,7 +6,12 @@
 
 - Cargo workspace 최하위 크레이트(내부 크레이트 의존 없음).
 - `sqlx`(SQLite)로 카탈로그 DB를 관리한다. 기동 시 `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`을 적용한다.
-- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M1 첫 코드 도입 시 추가한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-mapping
+```
 
 ## 예정 구조
 

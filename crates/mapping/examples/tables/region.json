@@ -1,0 +1,16 @@
+{
+  "kind": "table",
+  "name": "region",
+  "target": "dw",
+  "db": "dw",
+  "schema": "sales",
+  "table": "region",
+  "columns": [
+    { "name": "region_code", "type": "varchar", "nullable": false },
+    { "name": "region_name", "type": "varchar", "nullable": false }
+  ],
+  "pk": ["region_code"],
+  "fk": [],
+  "scope_filter": null,
+  "default_filter": null
+}

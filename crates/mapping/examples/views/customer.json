@@ -1,0 +1,13 @@
+{
+  "kind": "view",
+  "name": "customer",
+  "target": "dw",
+  "combine": "join",
+  "sources": [{ "kind": "table", "table": "customer" }],
+  "joins": [],
+  "columns": [
+    { "name": "customer_id", "mappings": [{ "source": "customer", "column": "customer_id" }] },
+    { "name": "region_code", "mappings": [{ "source": "customer", "column": "region_code" }] },
+    { "name": "status_code", "mappings": [{ "source": "customer", "column": "status_code" }] }
+  ]
+}

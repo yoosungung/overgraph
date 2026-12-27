@@ -1,0 +1,8 @@
+{
+  "kind": "node",
+  "name": "Product",
+  "target": "dw",
+  "view": "product",
+  "key": ["product_id"],
+  "properties": ["product_name"]
+}

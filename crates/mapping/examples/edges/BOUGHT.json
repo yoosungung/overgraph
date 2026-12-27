@@ -1,0 +1,12 @@
+{
+  "kind": "edge",
+  "name": "BOUGHT",
+  "target": "dw",
+  "view": "sales_history",
+  "from": "Customer",
+  "to": "Product",
+  "from_key": ["customer_id"],
+  "to_key": ["product_id"],
+  "key": ["sale_id"],
+  "properties": ["amount"]
+}

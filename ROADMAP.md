@@ -45,10 +45,10 @@
 
 성공: 잘못된 그레인·끊긴 조인·관계 타입 중복·target 불일치·속성 엣지 키 누락 JSON이 검증에서 실패하고, 임베디드 SQLite 카탈로그에서 트랜잭션 단위로 CRUD된다.
 
-- [ ] `crates/mapping/schema` JSON Schema (`table`, `view`, `node`, `edge`)
-- [ ] identity view · `many_to_one` 속성 보강 · 멀티엣지(`sales_history` + `key`) 예시
-- [ ] 강화된 연결 검증: `joins` 시 `relationship` 필수, 조인 단일 연결성(`CROSS JOIN` 거절), `edge.name` 전역 유일, 속성 엣지 `key` 필수, 노드 view `one_to_many` 거절, `table` 정적 필터(`scope_filter`/`default_filter`)만 허용
-- [ ] 임베디드 SQLite 카탈로그 저장소(타입별 정규화 `meta_*` DDL, 단일 쓰기 트랜잭션, 실패 시 롤백)
+- [x] `crates/mapping/schema` JSON Schema (`table`, `view`, `node`, `edge`)
+- [x] identity view · `many_to_one` 속성 보강 · 멀티엣지(`sales_history` + `key`) 예시
+- [x] 강화된 연결 검증: `joins` 시 `relationship` 필수, 조인 단일 연결성(`CROSS JOIN` 거절), `edge.name` 전역 유일, 속성 엣지 `key` 필수, 노드 view `one_to_many` 거절, `table` 정적 필터(`scope_filter`/`default_filter`)만 허용
+- [x] 임베디드 SQLite 카탈로그 저장소(타입별 정규화 `meta_*` DDL, 단일 쓰기 트랜잭션, 실패 시 롤백)
 
 ### M2 — 타깃 읽기 (`crates/target/`)
 

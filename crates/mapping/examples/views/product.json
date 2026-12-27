@@ -1,0 +1,12 @@
+{
+  "kind": "view",
+  "name": "product",
+  "target": "dw",
+  "combine": "join",
+  "sources": [{ "kind": "table", "table": "product" }],
+  "joins": [],
+  "columns": [
+    { "name": "product_id", "mappings": [{ "source": "product", "column": "product_id" }] },
+    { "name": "product_name", "mappings": [{ "source": "product", "column": "product_name" }] }
+  ]
+}

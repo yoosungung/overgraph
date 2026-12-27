@@ -1,0 +1,25 @@
+{
+  "kind": "view",
+  "name": "customer_region",
+  "target": "dw",
+  "combine": "join",
+  "sources": [
+    { "kind": "table", "table": "customer" },
+    { "kind": "table", "table": "region" }
+  ],
+  "joins": [
+    {
+      "left": "customer",
+      "right": "region",
+      "type": "inner",
+      "relationship": "many_to_one",
+      "on": [{ "left_column": "region_code", "right_column": "region_code" }]
+    }
+  ],
+  "columns": [
+    { "name": "customer_id", "mappings": [{ "source": "customer", "column": "customer_id" }] },
+    { "name": "region_code", "mappings": [{ "source": "customer", "column": "region_code" }] },
+    { "name": "status_code", "mappings": [{ "source": "customer", "column": "status_code" }] },
+    { "name": "region_name", "mappings": [{ "source": "region", "column": "region_name" }] }
+  ]
+}

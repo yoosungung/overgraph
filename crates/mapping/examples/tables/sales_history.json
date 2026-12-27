@@ -1,0 +1,27 @@
+{
+  "kind": "table",
+  "name": "sales_history",
+  "target": "dw",
+  "db": "dw",
+  "schema": "sales",
+  "table": "sales_history",
+  "columns": [
+    { "name": "sale_id", "type": "bigint", "nullable": false },
+    { "name": "customer_id", "type": "bigint", "nullable": false },
+    { "name": "product_id", "type": "bigint", "nullable": false },
+    { "name": "amount", "type": "numeric", "nullable": false }
+  ],
+  "pk": ["sale_id"],
+  "fk": [
+    {
+      "columns": ["customer_id"],
+      "references": { "table": "customer", "columns": ["customer_id"] }
+    },
+    {
+      "columns": ["product_id"],
+      "references": { "table": "product", "columns": ["product_id"] }
+    }
+  ],
+  "scope_filter": null,
+  "default_filter": null
+}

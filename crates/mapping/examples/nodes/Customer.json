@@ -1,0 +1,8 @@
+{
+  "kind": "node",
+  "name": "Customer",
+  "target": "dw",
+  "view": "customer_region",
+  "key": ["customer_id"],
+  "properties": ["region_name", "status_code"]
+}

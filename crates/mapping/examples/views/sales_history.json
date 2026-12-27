@@ -1,0 +1,14 @@
+{
+  "kind": "view",
+  "name": "sales_history",
+  "target": "dw",
+  "combine": "join",
+  "sources": [{ "kind": "table", "table": "sales_history" }],
+  "joins": [],
+  "columns": [
+    { "name": "sale_id", "mappings": [{ "source": "sales_history", "column": "sale_id" }] },
+    { "name": "customer_id", "mappings": [{ "source": "sales_history", "column": "customer_id" }] },
+    { "name": "product_id", "mappings": [{ "source": "sales_history", "column": "product_id" }] },
+    { "name": "amount", "mappings": [{ "source": "sales_history", "column": "amount" }] }
+  ]
+}
