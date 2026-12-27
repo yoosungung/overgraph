@@ -46,6 +46,9 @@ pub enum Expr {
         var: String,
         prop: String,
     },
+    Name {
+        name: String,
+    },
     Lit(Lit),
     Not(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
@@ -803,9 +806,13 @@ impl<'a> Parser<'a> {
             return Ok(Expr::Lit(self.lit()?));
         }
         let var = self.ident()?;
-        self.char('.')?;
-        let prop = self.ident()?;
-        Ok(Expr::Prop { var, prop })
+        self.skip();
+        if self.try_char('.') {
+            let prop = self.ident()?;
+            Ok(Expr::Prop { var, prop })
+        } else {
+            Ok(Expr::Name { name: var })
+        }
     }
 
     fn looking_keyword(&self, kw: &str) -> bool {

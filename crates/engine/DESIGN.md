@@ -12,6 +12,7 @@ Bolt 비종속 읽기 Cypher 실행 라이브러리 내부 설계. 컴포넌트 
 ```bash
 cargo test -p overgraph-engine
 cargo test -p overgraph-engine --test m7
+cargo test -p overgraph-engine --test cypher_suite
 ```
 
 ## 예정 모듈
@@ -25,7 +26,7 @@ cargo test -p overgraph-engine --test m7
 | `src/planner.rs` | 시작점 선택, 단일 변수 AND 푸시다운/잔여 필터 분리, 수화 생략 판정 |
 | `src/traverse.rs` | 1-hop 정/역방향 탐색(멀티엣지 `edge_ordinal` 유지) 및 bounded `*min..max` reachability BFS |
 | `src/hydrate.rs` | `target` 청킹 수화 호출, `max_hydrate_keys` 상한, 누락 행 drop + 경고 |
-| `src/eval.rs` | Cypher 3-valued NULL 논리 평가, 집계(`count`/`sum`/`avg`/`collect`), `DISTINCT`, 정렬, 페이징 |
+| `src/eval.rs` | Cypher 3-valued NULL 논리 평가, 집계(`count`/`sum`/`avg`/`collect`)와 비집계 항목 암시적 그룹핑, `DISTINCT`, 정렬, 페이징 |
 | `src/limits.rs` | `max_rows`, `max_frontier`, `max_hydrate_keys`, `timeout` 예산 타입 |
 | `src/lib.rs` | 공개 `Engine::execute(target, cypher, params)` 엔트리 및 `QueryOutput` |
 
@@ -35,9 +36,9 @@ cargo test -p overgraph-engine --test m7
   - `MATCH`: 노드 단독 패턴, 방향성 단일/체인 패턴(`->`, `<-`), 라벨·변수·노드/관계 인라인 속성 맵, 상한 필수 가변 길이(`*min..max`, `*..max`, `*k`, `*0..max`).
   - `OPTIONAL MATCH`: 앞선 `MATCH` 행을 유지하고 실패한 패턴 변수는 null.
   - `UNWIND $list AS alias`: 리스트·맵 파라미터를 행으로 펼친 뒤 `alias.field`로 바인드.
-  - `WITH`: `<var>.<prop>` 또는 이전 WITH 별칭 프로젝션, 선택 `WHERE`.
+  - `WITH`: `<var>.<prop>` 또는 이전 WITH 별칭 프로젝션, 선택 `WHERE`. `WHERE`는 WITH가 만든 별칭(`id = 1`)을 참조할 수 있다.
   - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `IN`, `IS [NOT] NULL`.
-  - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`).
+  - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`). 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키다.
   - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라·리스트·맵 파라미터 `$name`.
 - 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장.
 

@@ -75,7 +75,7 @@ pub fn project(
         .iter()
         .any(|r| matches!(r, ReturnItem::Agg { .. } | ReturnItem::CountStar { .. }));
     let mut out_rows = if has_agg {
-        vec![aggregate(&query.returns, &rows)?]
+        aggregate_rows(&query.returns, &rows)?
     } else {
         rows.iter()
             .map(|row| {
@@ -94,9 +94,7 @@ pub fn project(
                             .get(name)
                             .and_then(|m| m.get(""))
                             .cloned()
-                            .or_else(|| {
-                                row.vars.get(name).and_then(|m| m.values().next().cloned())
-                            })
+                            .or_else(|| row.vars.get(name).and_then(|m| m.values().next().cloned()))
                             .unwrap_or(Cell::Null),
                         _ => Cell::Null,
                     })
@@ -137,6 +135,58 @@ pub fn project(
     Ok((headers, out_rows))
 }
 
+fn is_agg_item(item: &ReturnItem) -> bool {
+    matches!(item, ReturnItem::Agg { .. } | ReturnItem::CountStar { .. })
+}
+
+fn item_cell(item: &ReturnItem, row: &Row) -> Cell {
+    match item {
+        ReturnItem::Prop { var, prop, .. } => row
+            .vars
+            .get(var)
+            .and_then(|m| m.get(prop))
+            .cloned()
+            .unwrap_or(Cell::Null),
+        ReturnItem::Name { name, .. } => row
+            .vars
+            .get(name)
+            .and_then(|m| m.get("").cloned().or_else(|| m.values().next().cloned()))
+            .unwrap_or(Cell::Null),
+        _ => Cell::Null,
+    }
+}
+
+fn grouping_key(items: &[ReturnItem], row: &Row) -> Vec<Cell> {
+    items
+        .iter()
+        .filter(|item| !is_agg_item(item))
+        .map(|item| item_cell(item, row))
+        .collect()
+}
+
+fn aggregate_rows(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Vec<Cell>>, EngineError> {
+    let grouped = items.iter().any(|item| !is_agg_item(item));
+    if !grouped {
+        return Ok(vec![aggregate(items, rows)?]);
+    }
+    let mut keys: Vec<Vec<Cell>> = Vec::new();
+    let mut groups: Vec<Vec<Row>> = Vec::new();
+    for row in rows {
+        let key = grouping_key(items, row);
+        if let Some(idx) = keys.iter().position(|seen| seen == &key) {
+            groups[idx].push(row.clone());
+        } else {
+            keys.push(key);
+            groups.push(vec![row.clone()]);
+        }
+    }
+    let mut out = Vec::new();
+    for group in groups {
+        out.push(aggregate(items, &group)?);
+    }
+    Ok(out)
+}
+
 fn aggregate(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Cell>, EngineError> {
     let mut out = Vec::new();
     for item in items {
@@ -162,22 +212,12 @@ fn aggregate(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Cell>, EngineErro
                     AggFunc::Collect => Cell::String(format!("{vals:?}")),
                 });
             }
-            ReturnItem::Prop { var, prop, .. } => {
-                let v = rows
-                    .first()
-                    .and_then(|r| r.vars.get(var))
-                    .and_then(|m| m.get(prop))
-                    .cloned()
-                    .unwrap_or(Cell::Null);
-                out.push(v);
-            }
-            ReturnItem::Name { name, .. } => {
-                let v = rows
-                    .first()
-                    .and_then(|r| r.vars.get(name))
-                    .and_then(|m| m.get("").cloned().or_else(|| m.values().next().cloned()))
-                    .unwrap_or(Cell::Null);
-                out.push(v);
+            ReturnItem::Prop { .. } | ReturnItem::Name { .. } => {
+                out.push(
+                    rows.first()
+                        .map(|row| item_cell(item, row))
+                        .unwrap_or(Cell::Null),
+                );
             }
         }
     }
@@ -342,6 +382,11 @@ fn eval_cell(
             .get(var)
             .and_then(|m| m.get(prop))
             .cloned()
+            .unwrap_or(Cell::Null),
+        Expr::Name { name } => row
+            .vars
+            .get(name)
+            .and_then(|m| m.get("").cloned())
             .unwrap_or(Cell::Null),
         Expr::Lit(lit) => lit_cell(lit, params)?,
         _ => match eval_tri(expr, row, params)? {

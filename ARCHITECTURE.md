@@ -98,7 +98,7 @@ read Cypher
 ```
 
 **Cypher 읽기 부분집합 (첫 범위):**
-- **지원**: `MATCH`(방향성 단일/체인 패턴, 라벨 생략 시 관계 정의에서 추론, 인라인 속성), `WHERE`(`AND`/`OR`/`NOT`, 비교 연산자 `=`/`<>`/`<`/`>`/`<=`/`>=`, `STARTS WITH`, `IN`, `IS [NOT] NULL`), `RETURN`(`<var>.<prop>` · 별칭 · `DISTINCT` · 집계 `count`/`sum`/`avg`/`collect` · `count(*)`), 상한이 있는 가변 길이(`*1..n` / `*..n` / `*k` — reachability 시맨틱, `*0..n`은 시작 정점 포함, `from != to` 엣지의 `max_hops > 1`은 거절), `ORDER BY`/`SKIP`/`LIMIT`, 스칼라 파라미터(`$name`).
+- **지원**: `MATCH`(방향성 단일/체인 패턴, 라벨 생략 시 관계 정의에서 추론, 인라인 속성), `WHERE`(`AND`/`OR`/`NOT`, 비교 연산자 `=`/`<>`/`<`/`>`/`<=`/`>=`, `STARTS WITH`, `IN`, `IS [NOT] NULL`), `RETURN`(`<var>.<prop>` · 별칭 · `DISTINCT` · 집계 `count`/`sum`/`avg`/`collect` · `count(*)` · 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키), 상한이 있는 가변 길이(`*1..n` / `*..n` / `*k` — reachability 시맨틱, `*0..n`은 시작 정점 포함, `from != to` 엣지의 `max_hops > 1`은 거절), `ORDER BY`/`SKIP`/`LIMIT`, 스칼라 파라미터(`$name`). `WITH` 뒤 `WHERE`는 프로젝션 별칭을 참조할 수 있다.
 - **거절**: 쓰기 절(`CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`), `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환).
 - **M5 이후 확장**: `OPTIONAL MATCH`, `WITH`, `UNION`.
 
