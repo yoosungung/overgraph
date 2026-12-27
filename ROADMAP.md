@@ -4,27 +4,34 @@
 
 ## 목표
 
-타깃 RDB를 원본으로 두고, `table → view → ontology` 매핑 위에서 읽기 Cypher를 실행한다. 멀티홉은 타깃 밖 CSC 세대로 가속하고, 속성 수화만 타깃 SELECT로 한다. 인덱스 빌드는 ETL 도구가 담당한다.
+타깃 RDB를 원본으로 두고, `table → view → ontology` 매핑 위에서 읽기 Cypher를 실행한다. 멀티홉은 타깃 밖 CSC 세대로 가속하고, 속성 수화만 타깃 SELECT로 한다. 매핑은 임베디드 SQLite 카탈로그와 HTTP `/api/meta`로 관리하고, 인덱스 빌드는 ETL 도구가 담당한다.
 
 ## 재료
 
 | 출처 | 가져올 설계 | 가져오지 않을 것 |
 |------|-------------|------------------|
-| `references/` HydraDB | 읽기 Cypher 부분집합, CSC 평탄 배열, 불변 세대 후 `current` 게시, compact CSC 탐색, 인덱스는 가속기 | SlateDB 원본, WAL overlay, 객체 저장소 리스, graph-node 쓰기, 분산 배치 |
-| `references/crates/pg-graph-*` | 정점·엣지 스냅샷과 CSR 빌드 검사(중복 키, 끊긴 끝점) | 질의 시점 임시 CSR만으로 멀티홉을 끝내는 구조 |
-| `references/crates/pg-hydradb` | (대조) 기존 테이블 등록 | `hydradb.*` 복사 테이블, 트리거, Cypher 없는 SQL 함수 표면 |
-| sql-mcp | `table`/`view` JSON, identity view, `name`/`physical_ident`, 타깃 SELECT only, 저장 시 연결 검증, 질의 시 식별자 검사 | cube · metric · segment, 시맨틱 SQL 컴파일, libSQL 카탈로그를 그래프 원본으로 쓰는 일 |
+| `references/hydradb/` | 읽기 Cypher 부분집합, 불변 세대 후 `current` 게시, compact CSC 탐색(reachability), 인덱스는 가속기 | SlateDB 원본, WAL overlay, 객체 저장소 리스, graph-node 쓰기, 분산 배치 |
+| `references/hydradb/crates/pg-graph-csr/` | 정/역방향 인접 구조, `edge_ordinal` 병렬 배열, 빌드 검사(중복 노드·엣지 키, 끊긴 끝점) | 질의 시점 임시 CSR만으로 멀티홉을 끝내는 구조 |
+| `references/hydradb/crates/pg-hydradb/` | (대조) 기존 테이블 등록 | `hydradb.*` 복사 테이블, 트리거, Cypher 없는 SQL 함수 표면 |
+| `references/hydradb/crates/bolt-server/` | (대조) `boltr` 와이어 크레이트(MIT/Apache-2.0) 활용, 단일 문장 `BEGIN`/`COMMIT`·`FAILED`→`RESET` 세션 상태 머신 | ELv2 `hydradb-bolt-server` 소스 코드 |
+| `references/sql-mcp/` | `table`/`view` JSON, identity view, `name`/`physical_ident`, 타깃 SELECT only, 전체 연결 검증, 임베디드 SQLite 카탈로그 + HTTP `/api/meta`·`/api/databases` | cube·metric·segment, 시맨틱 SQL 컴파일, `permission_filters`/`role`, `CROSS JOIN` 폴백 |
 
-`references/` HydraDB는 ELv2다. **코드 재사용 없음. 설계 참고만.**
+`references/hydradb/`는 ELv2다. **코드 재사용 없음. 설계 참고만.** Bolt 와이어 코덱은 crates.io `boltr`(MIT/Apache-2.0)를 사용한다.
 
 ## 완료
 
 - 제품 방향: RDB 매핑 원본, Cypher, 타깃 밖 CSC, ETL 빌드, 낮 시간 고정, 세대 정보는 RDB 밖.
-- 매핑 방향: sql-mcp와 같이 view를 두고 ontology를 view에 연결. cube를 온톨로지로 쓰지 않음.
+- 매핑 방향: `sql-mcp`와 같이 view를 두고 ontology를 view에 연결. cube를 온톨로지로 쓰지 않음.
 - D1: HydraDB 코드 재사용 없음. 참고만. 구현은 재작성.
-- D2: 공개 질의 표면은 Bolt.
+- D2: 공개 질의 표면은 Bolt(HTTP는 `/api/meta`·`/api/databases` 관리 전용).
 - D3: 구현 언어는 Rust.
-- D4: 타깃 클라이언트는 sqlx. SQLite(test) → Postgres(DW).
+- D4: 타깃 클라이언트는 `sqlx`. SQLite(test) → Postgres(DW).
+- D5: 멀티엣지 허용(`properties` 있는 엣지는 `key` 필수 + CSC `edge_ordinal`) · 디스크엔 정방향만 저장하고 로드 시 `OnceLock`으로 역방향 전치.
+- D6: 순수 Rust 수작업 재귀 하강 Cypher 파서(좁은 읽기 EBNF) + `*1..n`은 도달 가능 고유 정점 집합(reachability) 시맨틱.
+- D7: 임베디드 SQLite 카탈로그 DB(타입별 정규화 `meta_*` 테이블) + HTTP `/api/meta`·`/api/databases`(`sql-mcp` 방식) · 세대 `mapping.json` 스냅샷으로 런타임 매핑 변경 격리.
+- D8: `sqlx` `SqlitePool`/`PgPool` 분리 추상(`sqlx::AnyPool` 금지) · DB 세션 읽기 전용 강제 · 스트리밍 스캔/수화 경로 분리 · M2부터 SQLite+Postgres 공통 테스트 하네스.
+- D9: Bolt 와이어는 `boltr`(MIT/Apache-2.0), 세션 루프 자체 작성, Bolt 5.x/4.4 + 단일 문장 읽기 `BEGIN`/`COMMIT` + 단일 노드 `ROUTE` 지원.
+- D10: Cargo workspace 크레이트 경계(`crates/{mapping,target,index,indexer,engine,server}/`) 및 멀티 타깃 지원(`<index-root>/<target>/...`, `indexer --target <id>`, Bolt `database` → `target`).
 
 ## 남은 일
 
@@ -32,61 +39,67 @@
 
 - [x] [ARCHITECTURE.md](ARCHITECTURE.md) 계약·매핑·세대·질의 형태
 - [x] 이 ROADMAP
-- [x] D1–D4 결정 (재사용 없음 · Bolt · Rust · sqlx SQLite→Postgres)
+- [x] D1–D10 결정 기록
 
-### M1 — 매핑 카탈로그
+### M1 — 매핑 카탈로그 (`crates/mapping/`)
 
-성공: 잘못된 그레인·끊긴 연결·target 불일치 JSON이 검증에서 실패하고, 예시는 통과한다.
+성공: 잘못된 그레인·끊긴 조인·관계 타입 중복·target 불일치·속성 엣지 키 누락 JSON이 검증에서 실패하고, 임베디드 SQLite 카탈로그에서 트랜잭션 단위로 CRUD된다.
 
-- [ ] `mapping/schema` JSON Schema (`table`, `view`, `node`, `edge`)
-- [ ] identity view · `many_to_one` 속성 보강 · 엣지 view 예시
-- [ ] 노드 view의 `one_to_many` 거절, 엣지 양끝 키 누락 거절 테스트
-- [ ] 연결 검증( view → table, node/edge → view, edge 끝 → node key )
+- [ ] `crates/mapping/schema` JSON Schema (`table`, `view`, `node`, `edge`)
+- [ ] identity view · `many_to_one` 속성 보강 · 멀티엣지(`sales_history` + `key`) 예시
+- [ ] 강화된 연결 검증: `joins` 시 `relationship` 필수, 조인 단일 연결성(`CROSS JOIN` 거절), `edge.name` 전역 유일, 속성 엣지 `key` 필수, 노드 view `one_to_many` 거절, `table` 정적 필터(`scope_filter`/`default_filter`)만 허용
+- [ ] 임베디드 SQLite 카탈로그 저장소(타입별 정규화 `meta_*` DDL, 단일 쓰기 트랜잭션, 실패 시 롤백)
 
-### M2 — 타깃 읽기
+### M2 — 타깃 읽기 (`crates/target/`)
 
-성공: 매핑된 view가 물리 SELECT로 펼쳐지고, 타깃에는 SELECT만 나간다. 클라이언트는 sqlx. 테스트는 SQLite, 이후 Postgres.
+성공: 매핑된 view가 물리 SELECT로 펼쳐지고, SQLite와 Postgres 양쪽 공통 테스트에서 읽기 전용 강제·DW 타입 디코딩·스트리밍 스캔·청킹 수화가 통과한다.
 
-- [ ] sqlx SQLite 타깃 읽기
-- [ ] view → SELECT 컴파일(identity, join, union)
-- [ ] 노드 키·엣지 양끝 키 읽기
+- [ ] `SqlitePool`/`PgPool` 분리 추상(`sqlx::AnyPool` 금지) 및 DB 세션 읽기 전용 강제(`PRAGMA query_only=ON`, `default_transaction_read_only = on`)
+- [ ] 공통 `Value` 타입과 DW 타입 디코더(`chrono`/`uuid`/`rust_decimal`: `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, `UUID`)
+- [ ] `view → SELECT` 컴파일(identity, join, `UNION ALL`, SQLite `main` 스키마 처리)
+- [ ] 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·청킹/복합키 수화 경로 분리
 - [ ] 쓰기 SQL·자유 물리 SQL 입력 거절
-- [ ] 같은 경로를 sqlx Postgres로 연결
+- [ ] SQLite + Postgres 공통 통합 테스트 하네스
 
-### M3 — CSC 세대 빌드
+### M3 — CSC 세대 빌드 (`crates/index/`, `crates/indexer/`)
 
-성공: 예시 그래프에서 세대 디렉터리와 `current`가 생기고, 끊긴 끝점이 있으면 `current`가 그대로다.
+성공: 예시 그래프(멀티엣지 포함)에서 `<index-root>/<target>/generations/<id>/` 세대 디렉터리(`manifest`, `mapping.json`, 양방향 `keys/`, `edges/`, `.csc`)와 `current`가 원자적으로 생기고, 노드/엣지 키 NULL·중복이나 끊긴 끝점이 있으면 `current`가 그대로다.
 
-- [ ] 키 → dense ordinal
-- [ ] 관계 타입별 CSC 인코딩
-- [ ] 세대 기록 후 `current` 교체. 실패 시 이전 세대 유지
-- [ ] ETL에서 호출할 빌드 명령(코드가 생기면 `indexer/DESIGN.md` `## Commands`)
+- [ ] 양방향 `keys/<label>` (`canonical key ↔ dense u32 ordinal`, 복합 키 + 타입 태그)
+- [ ] 관계 타입별 직사각행렬 CSC(`N_from × N_to`) + `edge_ordinal` + `edges/<rel-type>.keys` 인코딩 및 로드 시 `OnceLock` 역방향 전치
+- [ ] 노드 키 선적재 → 엣지 스트리밍 변환, 빌드 검증(노드 키 NULL·중복, 엣지 키 NULL·중복, 끊긴 끝점)
+- [ ] `manifest`(매핑 해시 포함) + `mapping.json` 스냅샷 기록 후 `current` 로컬 FS 원자 교체(`tmp → fsync → rename → dir fsync`) 및 최근 N세대 GC
+- [ ] ETL에서 호출할 빌드 CLI(`--target <id>`, 카탈로그 RO 읽기; 코드가 생기면 `crates/indexer/DESIGN.md` `## Commands`)
 
-### M4 — 1-hop 읽기 Cypher
+### M4 — 1-hop 읽기 Cypher (`crates/engine/`)
 
-성공: `MATCH` 1-hop + `WHERE`/`RETURN`이 인덱스 ordinal과 타깃 수화로 기대 행을 반환한다. 쓰기 Cypher는 거절한다.
+성공: `MATCH` 1-hop(정/역방향, 멀티엣지 포함) + `WHERE`/`RETURN`/집계/`ORDER BY`/`SKIP`/`LIMIT`이 고정 세대(`mapping.json`)와 타깃 수화로 기대 행을 반환한다. 쓰기 Cypher와 미지원 구문은 거절한다.
 
-- [ ] 읽기 파서·ontology 바인딩
-- [ ] 고정 세대 pin, 1-hop CSC, 키 수화
+- [ ] 순수 Rust 수작업 재귀 하강 읽기 파서(EBNF 고정) · 고정 세대 `mapping.json` 바인딩
+- [ ] 세대 pin, 정방향/`OnceLock` 역방향 1-hop, `edge_ordinal` 기반 노드·엣지 키 수화(누락 키 drop+경고, 3-valued NULL 일치)
+- [ ] 단일 변수 `AND` 시작점 푸시다운, 집계(`count`/`sum`/`avg`/`collect`), `DISTINCT`, `ORDER BY`/`SKIP`/`LIMIT`
 - [ ] 엔진 라이브러리 테스트(Bolt는 M6)
 
-### M5 — bounded 멀티홉
+### M5 — bounded 멀티홉 (`crates/engine/`)
 
-성공: `*1..n`이 compact CSC 탐색 결과와 같고, 상한 없는 `*`는 거절한다.
+성공: `*1..n`이 compact CSC reachability 탐색 결과와 같고, 상한 없는 `*`와 `from != to`의 다중 홉은 거절하며, 중간 frontier/수화 상한이 동작한다.
 
-- [ ] 가변 길이 상한 필수
-- [ ] compact CSC expand. GraphBLAS(C)는 이후로 미룸
+- [ ] 가변 길이 상한 필수(`*1..n`/`*..n`/`*k`/`*0..n`), `from != to` 다중 홉 거절
+- [ ] compact CSC reachability expand(GraphBLAS(C)는 이후로 미룸)
 - [ ] 시작 정점 속성 조건 → view SELECT → ordinal
+- [ ] 중간 frontier 확장 상한 및 수화 키 상한
 
-### M6 — Bolt 표면과 DW 고정
+### M6 — Bolt 표면과 HTTP 관리 API (`crates/server/`)
 
-성공: Neo4j 드라이버가 Bolt로 읽기 Cypher를 보내고, 게시한 세대로 답이 온다. 빌드 실패 시 이전 세대로 답한다.
+성공: 공식 Neo4j 드라이버가 `bolt://` 및 `neo4j://`로 읽기 Cypher(`execute_query`/`execute_read` 포함)를 보내고 게시 세대로 답을 받으며, HTTP `/api/meta`로 매핑을 갱신해도 다음 빌드 전까지 진행 중/게시 세대 질의가 흔들리지 않는다.
 
-- [ ] Bolt 리스너. HydraDB bolt 코드는 쓰지 않음
-- [ ] 단일 문장 읽기 Cypher · 쓰기 절 거절
-- [ ] 행 상한·타임아웃
-- [ ] Postgres 타깃 Bolt 스모크
+- [ ] `boltr` 와이어 기반 Bolt 리스너(Bolt 5.x `HELLO`+`LOGON` 및 4.4, `ROUTE`, `database` → `target` 라우팅)
+- [ ] 단일 문장 auto-commit 읽기 + 단일 문장 읽기 트랜잭션(`BEGIN` → `RUN` → `PULL` → `COMMIT`), 쓰기/2번째 문장 거절
+- [ ] `PULL {n}` 청킹, `DISCARD`, `FAILED` → `RESET` 상태 머신, DW 타입 PackStream 변환
+- [ ] HTTP `/api/meta`(CRUD + 트랜잭션 연결 검증) 및 `/api/databases`
+- [ ] 행 상한·타임아웃·타깃 RDB 보호(`statement_timeout`, 커넥션 풀 상한)
+- [ ] Postgres 타깃 공식 Neo4j 드라이버 스모크
 
 ## 미결정
 
-없음. D1–D4는 완료에 기록했다.
+없음. D1–D10은 완료에 기록했다.

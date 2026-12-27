@@ -1,0 +1,63 @@
+# target (`overgraph-target`)
+
+타깃 RDB(`sqlx` SQLite / Postgres) 분리 추상, `view → SELECT` 컴파일러, 스트리밍 스캔·청킹 수화·물리 스키마 조회 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
+
+## 역할 및 의존성
+
+- 내부 의존: `overgraph-mapping`.
+- `sqlx::AnyPool`을 쓰지 않고 `SqlitePool`과 `PgPool`을 분리 구현한다.
+- 인덱서와 엔진이 같은 크레이트를 쓰되, 무제한 스트리밍 스캔과 상한 있는 수화 조회 경로를 분리한다.
+- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M2 첫 코드 도입 시 추가한다.
+
+## 예정 모듈
+
+| 파일 | 책임 |
+|------|------|
+| `src/value.rs` | 공통 `TargetValue` enum 및 타입 변환/비교 헬퍼 |
+| `src/dialect.rs` | `Dialect`(`Sqlite`, `Postgres`): `quote_ident`, `qualify_table`, placeholder(`?`/`$n`), 청킹 조건 생성 |
+| `src/guard.rs` | `sqlparser` 기반 단일 읽기 `SELECT` AST 검사(쓰기/DDL/다중 문장 거절) |
+| `src/compile.rs` | `view → SELECT` 컴파일(identity, join Steiner 가지치기, `UNION ALL`, 정적 필터 pushdown) |
+| `src/pool.rs` | `enum TargetPool { Sqlite(SqlitePool), Postgres(PgPool) }`, `TargetRegistry` |
+| `src/sqlite.rs` | `SqlitePool` 연결(`read_only(true)`, `PRAGMA query_only=ON`) 및 행 디코더 |
+| `src/postgres.rs` | `PgPool` 연결(`default_transaction_read_only = on`, `statement_timeout`) 및 행 디코더 |
+| `src/query.rs` | `stream_view_columns`, `hydrate_by_keys`, `select_start_keys` 실행 경로 |
+| `src/introspect.rs` | `/api/databases`용 물리 테이블/컬럼 목록 조회 |
+
+## 공통 값 타입 (`TargetValue`)
+
+`sqlx`의 `chrono` · `uuid` · `rust_decimal` feature를 켜서 DW 타입을 손실 없이 디코딩한다.
+
+- `Null`
+- `Bool(bool)`
+- `Int(i64)`
+- `Float(f64)`
+- `Decimal(Decimal)`
+- `String(String)`
+- `Date(NaiveDate)`
+- `Timestamp(NaiveDateTime)`
+- `Timestamptz(DateTime<Utc>)`
+- `Uuid(Uuid)`
+
+SQLite의 날짜/UUID/DECIMAL 텍스트 컬럼은 매핑의 `table.columns[].type` 힌트를 참조하거나 원형(`String`/`Int`/`Float`)을 유지해 디코딩한다.
+
+## `view → SELECT` 컴파일 (`compile.rs`)
+
+1. **테이블 인라인 뷰**: 각 `table`의 `scope_filter` · `default_filter`를 `(expr)`로 AND 결합해 파생 서브쿼리로 감싼다.
+2. **식별자 인용**: `Dialect::qualify_table`이 Postgres는 `"schema"."table"`, SQLite는 `schema == "main"` 검증 후 `"table"`을 출력한다.
+3. **`join` view**: 요청된 view 컬럼 집합에서 필요한 source alias를 추려 Steiner 근사로 불필요한 테이블을 가지치기한다(외부 조인 존재 시 `sources[0]` 루트 유지). 연결 그래프는 M1에서 이미 검증되므로 `CROSS JOIN` 폴백을 두지 않는다.
+4. **`union` view**: 모든 branch를 정렬된 요청 컬럼 순서로 `UNION ALL`한다.
+5. **별칭 정규화**: 모든 출력 컬럼은 논리 view 컬럼 이름으로 `AS "col"` 별칭을 붙인다.
+6. **최종 가드**: 생성된 SQL을 `guard.rs`로 재검증한 뒤에만 실행한다. 호출자 자유 물리 SQL 입력 경로는 없다.
+
+## 실행 경로 분리 (`query.rs`)
+
+| 메서드 | 호출자 | 동작 |
+|--------|--------|------|
+| `stream_view_columns` | `indexer` | 상한 없이 `sqlx::query(...).fetch(...)`로 `BoxStream<Result<Vec<TargetValue>>>` 반환 |
+| `hydrate_by_keys` | `engine` | 키 배열을 방언별 청킹해 조회. 단일 키는 SQLite `IN (?, ...)`(변수 수 상한 기준 분할) / Postgres `= ANY($1)`. 복합 키는 청크 `IN` 또는 `VALUES` 조인. `max_rows`·타임아웃 적용 |
+| `select_start_keys` | `engine` | 단일 변수 AND 푸시다운 조건을 바인드 파라미터로 적용해 시작 노드 키 목록 반환(`max_rows`·타임아웃 적용) |
+| `introspect` | `server` HTTP | SQLite `sqlite_master`/`PRAGMA table_info`, Postgres `information_schema` 조회 |
+
+## 테스트 전략
+
+동일한 통합 테스트 스위트를 임시 SQLite 파일(기본 실행)과 Postgres(`OVERGRAPH_TEST_PG_URL` 설정 시) 양쪽에서 돌려 읽기 전용 강제, DW 타입 디코딩, `join`/`UNION ALL` 컴파일, 청킹 수화, 복합 키 수화를 M2부터 함께 검증한다.

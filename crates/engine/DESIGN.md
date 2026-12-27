@@ -1,0 +1,53 @@
+# engine (`overgraph-engine`)
+
+Bolt 비종속 읽기 Cypher 실행 라이브러리 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
+
+## 역할 및 의존성
+
+- 내부 의존: `overgraph-mapping`, `overgraph-target`, `overgraph-index`.
+- 네트워크/Bolt 프로토콜 의존성이 없다. M4–M5 단계에서 라이브러리 테스트로 먼저 검증한다.
+- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M4 첫 코드 도입 시 추가한다.
+
+## 예정 모듈
+
+| 파일 | 책임 |
+|------|------|
+| `src/parser/lexer.rs` | 읽기 Cypher 토큰화(키워드, 식별자, 숫자/문자열/불리언 리터럴, `$param`, 연산자) |
+| `src/parser/ast.rs` | 읽기 전용 AST(`Match`, `Where`, `Return`, `OrderBy`, `Skip`, `Limit`) |
+| `src/parser/parse.rs` | 수작업 재귀 하강 파서. 쓰기 절·미지원 구문은 파스 단계에서 거절 |
+| `src/binder.rs` | 고정 세대 `mapping.json` 기준 라벨·관계·속성·파라미터 바인딩 및 정적 검증 |
+| `src/planner.rs` | 시작점 선택, 단일 변수 AND 푸시다운/잔여 필터 분리, 수화 생략 판정 |
+| `src/traverse.rs` | 1-hop 정/역방향 탐색(멀티엣지 `edge_ordinal` 유지) 및 bounded `*min..max` reachability BFS |
+| `src/hydrate.rs` | `target` 청킹 수화 호출, `max_hydrate_keys` 상한, 누락 행 drop + 경고 |
+| `src/eval.rs` | Cypher 3-valued NULL 논리 평가, 집계(`count`/`sum`/`avg`/`collect`), `DISTINCT`, 정렬, 페이징 |
+| `src/limits.rs` | `max_rows`, `max_frontier`, `max_hydrate_keys`, `timeout` 예산 타입 |
+| `src/lib.rs` | 공개 `Engine::execute(target, cypher, params)` 엔트리 및 `QueryOutput` |
+
+## 파서 범위 (`parser/`)
+
+- 지원 문법:
+  - `MATCH`: 방향성 단일/체인 패턴(`->`, `<-`), 라벨·변수·인라인 속성 맵, 상한 필수 가변 길이(`*min..max`, `*..max`, `*k`, `*0..max`).
+  - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `IN`, `IS [NOT] NULL`.
+  - `RETURN`: `<var>.<prop>` 프로젝션, 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`).
+  - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라 파라미터 `$name`.
+- 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장.
+
+## 바인딩 · 플래닝 · 실행
+
+1. **세대 고정**: 질의 시작 시 `GenerationStore::pin(target)`으로 `Arc<PinnedGeneration>`을 확보한다. 이후 바인딩과 수화는 모두 이 세대의 `mapping.json`만 본다.
+2. **바인딩(`binder.rs`)**:
+   - 라벨 생략 노드는 연결된 엣지 정의의 `from`/`to` 라벨에서 추론한다.
+   - `node.key` 컬럼은 `properties`에 중복 기재되지 않아도 속성으로 조회·반환할 수 있다.
+   - `from != to` 엣지의 `max_hops > 1` 가변 길이는 바인딩 단계에서 거절한다.
+3. **플래닝(`planner.rs`)**:
+   - 인라인 키 또는 단일 변수 `AND` 조건이 있는 노드를 시작점으로 선택한다(도착점 시작이면 `EdgeIndex::reverse` `OnceLock` 전치 사용).
+   - 단일 변수 `AND` conjunct만 타깃 `select_start_keys`로 푸시다운하고, `OR`/`NOT`/변수 간 비교는 수화 후 잔여 필터로 둔다.
+   - 키 컬럼만 반환하고 잔여 필터·수화 대상 엣지 속성이 없으면 타깃 수화를 생략한다.
+   - `ORDER BY`가 있으면 CSC 단계에서 조기 절단하지 않고 수화·필터 후 정렬한다.
+4. **탐색(`traverse.rs`)**:
+   - 1-hop은 `dst_ord`와 `edge_ord` 쌍을 그대로 유지해 멀티엣지 카디널리티와 속성 매칭을 보존한다.
+   - bounded `*min..max`는 `next_seen`·`result_seen` 비트맵 기반 BFS로 도달 가능 고유 정점 집합(reachability)을 계산하고, 확장 도중 `max_frontier`를 넘으면 실패로 종료한다.
+5. **수화·평가(`hydrate.rs`, `eval.rs`)**:
+   - 수화할 고유 키 수가 `max_hydrate_keys`를 넘으면 거절한다.
+   - ETL 도중 구세대 키가 타깃에서 사라진 경우 해당 결과 행을 제외하고 경고 로그/카운터를 남긴다.
+   - 필터 평가에는 Cypher 3-valued logic(`True`/`False`/`Unknown`)을 적용한다(`NOT Unknown == Unknown`).

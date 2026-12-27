@@ -14,7 +14,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `ARCHITECTURE.md` | **계약사항(불변 규칙)** + 컴포넌트 *간* 인터페이스 형태(스키마·레이아웃·이벤트) | 루트 |
 | `README.md` | 저장소 방문자용 소개 + 로컬 quickstart | 루트 |
 | `ROADMAP.md` | 수행 계획(마일스톤·순서·미결정 항목) | 루트 |
-| `<comp>/DESIGN.md` | 컴포넌트 *내부* 설계 + `## Commands` (빌드/실행/테스트) | `backend/`, `frontend/`, `???/` |
+| `<comp>/DESIGN.md` | 컴포넌트 *내부* 설계 + `## Commands` (빌드/실행/테스트) | `crates/{mapping,target,index,indexer,engine,server}/` |
  
 규칙:
  
@@ -35,5 +35,5 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
  
 ## 3. Status
  
-기획 단계. 계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 마일스톤은 [ROADMAP.md](ROADMAP.md). 구현은 Rust. 타깃은 sqlx로 SQLite(test) 다음 Postgres(DW). 공개 질의는 Bolt. `references/`는 로컬 HydraDB 참고용이며 gitignore다. HydraDB 코드는 재사용하지 않는다. 매핑 패턴은 형제 저장소 sql-mcp의 `table`/`view`를 본다.
+기획 단계. 계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 마일스톤은 [ROADMAP.md](ROADMAP.md). 구현은 Rust(Cargo workspace: `crates/{mapping,target,index,indexer,engine,server}/`). 타깃은 `sqlx`로 SQLite(test) 다음 Postgres(DW). 매핑은 임베디드 SQLite 카탈로그 + HTTP `/api/meta`, 공개 질의는 Bolt(`boltr` 와이어 + 자체 세션 루프). `references/`는 로컬 참고용(`hydradb/`, `sql-mcp/`)이며 gitignore다. HydraDB 코드는 ELv2이므로 재사용하지 않는다. 매핑·카탈로그 API 패턴은 `references/sql-mcp/`를 본다.
 
