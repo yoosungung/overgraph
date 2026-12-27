@@ -18,6 +18,8 @@ pub struct RelPat {
     pub var: Option<String>,
     pub rel_type: String,
     pub dir: Dir,
+    pub min_hops: u32,
+    pub max_hops: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -102,8 +104,15 @@ pub enum AggFunc {
 }
 
 #[derive(Debug, Clone)]
+pub struct Pattern {
+    pub nodes: Vec<NodePat>,
+    pub rels: Vec<RelPat>,
+}
+
+#[derive(Debug, Clone)]
 pub struct Query {
     pub hop: Hop,
+    pub pattern: Pattern,
     pub where_clause: Option<Expr>,
     pub distinct: bool,
     pub returns: Vec<ReturnItem>,
@@ -121,7 +130,12 @@ pub fn parse(input: &str) -> Result<Query, EngineError> {
     let mut p = Parser { s: input, i: 0 };
     p.skip();
     p.keyword("MATCH")?;
-    let hop = p.hop()?;
+    let pattern = p.pattern()?;
+    let hop = Hop {
+        start: pattern.nodes[0].clone(),
+        rel: pattern.rels[0].clone(),
+        end: pattern.nodes[1].clone(),
+    };
     p.skip();
     let where_clause = if p.try_keyword("WHERE") {
         Some(p.expr()?)
@@ -193,6 +207,7 @@ pub fn parse(input: &str) -> Result<Query, EngineError> {
     }
     Ok(Query {
         hop,
+        pattern,
         where_clause,
         distinct,
         returns,
@@ -304,30 +319,44 @@ impl<'a> Parser<'a> {
             .map_err(|_| EngineError::Parse("invalid integer".into()))
     }
 
-    fn hop(&mut self) -> Result<Hop, EngineError> {
-        let start = self.node()?;
-        self.skip();
-        let (dir, rel) = if self.try_char('-') {
-            let rel = self.rel()?;
-            self.char('-')?;
-            self.char('>')?;
-            (Dir::Out, rel)
-        } else if self.s[self.i..].starts_with("<-") {
-            self.i += 2;
-            let rel = self.rel()?;
-            self.char('-')?;
-            (Dir::In, rel)
-        } else {
+    fn pattern(&mut self) -> Result<Pattern, EngineError> {
+        let mut nodes = vec![self.node()?];
+        let mut rels = Vec::new();
+        loop {
+            self.skip();
+            let next = self.s[self.i..].chars().next();
+            if next != Some('-') && next != Some('<') {
+                break;
+            }
+            let (dir, rel) = if self.try_char('-') {
+                let rel = self.rel()?;
+                self.char('-')?;
+                self.char('>')?;
+                (Dir::Out, rel)
+            } else if self.s[self.i..].starts_with("<-") {
+                self.i += 2;
+                let rel = self.rel()?;
+                self.char('-')?;
+                (Dir::In, rel)
+            } else {
+                return Err(EngineError::Parse(
+                    "undirected or missing relationship rejected".into(),
+                ));
+            };
+            rels.push(RelPat { dir, ..rel });
+            nodes.push(self.node()?);
+        }
+        if rels.is_empty() {
             return Err(EngineError::Parse(
-                "undirected or missing relationship rejected".into(),
+                "MATCH pattern requires a relationship".into(),
             ));
-        };
-        let end = self.node()?;
-        Ok(Hop {
-            start,
-            rel: RelPat { dir, ..rel },
-            end,
-        })
+        }
+        if rels.iter().any(|r| r.max_hops != 1 || r.min_hops != 1) && rels.len() > 1 {
+            return Err(EngineError::Parse(
+                "variable-length segments cannot appear in a chain".into(),
+            ));
+        }
+        Ok(Pattern { nodes, rels })
     }
 
     fn node(&mut self) -> Result<NodePat, EngineError> {
@@ -380,11 +409,6 @@ impl<'a> Parser<'a> {
             Some(self.ident()?)
         };
         self.skip();
-        if self.s[self.i..].starts_with('*') {
-            return Err(EngineError::Parse(
-                "variable-length paths are not in M4".into(),
-            ));
-        }
         self.char(':')?;
         let rel_type = self.ident()?;
         self.skip();
@@ -393,12 +417,52 @@ impl<'a> Parser<'a> {
                 "multiple relationship types rejected".into(),
             ));
         }
+        let (min_hops, max_hops) = if self.try_char('*') {
+            self.parse_hops()?
+        } else {
+            (1, 1)
+        };
         self.char(']')?;
         Ok(RelPat {
             var,
             rel_type,
             dir: Dir::Out,
+            min_hops,
+            max_hops,
         })
+    }
+
+    fn parse_hops(&mut self) -> Result<(u32, u32), EngineError> {
+        self.skip();
+        if self.peek_char() == Some(']') || self.peek_char() == Some('-') {
+            return Err(EngineError::Parse(
+                "unbounded variable-length path rejected".into(),
+            ));
+        }
+        if self.s[self.i..].starts_with("..") {
+            self.i += 2;
+            let max = self.uint()? as u32;
+            return Ok((1, max));
+        }
+        let first = self.uint()? as u32;
+        self.skip();
+        if self.s[self.i..].starts_with("..") {
+            self.i += 2;
+            self.skip();
+            if !(self
+                .peek_char()
+                .map(|c| c.is_ascii_digit())
+                .unwrap_or(false))
+            {
+                return Err(EngineError::Parse(
+                    "unbounded variable-length path rejected".into(),
+                ));
+            }
+            let max = self.uint()? as u32;
+            Ok((first, max))
+        } else {
+            Ok((first, first))
+        }
     }
 
     fn return_item(&mut self) -> Result<ReturnItem, EngineError> {

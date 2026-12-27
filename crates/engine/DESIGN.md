@@ -53,7 +53,7 @@ cargo test -p overgraph-engine
    - 1-hop(M4)과 고정 길이 방향성 체인 `MATCH`(M5)는 단계별 `dst_ord`와 `edge_ord` 쌍을 그대로 유지해 멀티엣지 카디널리티와 속성 매칭을 보존한다.
    - bounded `*min..max`(M5)는 reachability BFS로 도달 가능 고유 정점 집합을 계산한다:
      - `hop < min` 구간에서는 전역 `visited`로 가지치기하지 않고 **매 홉 초기화되는 `next_seen` 비트맵**으로만 현재 홉 중복을 제거한다(최단거리 `visited`로 막으면 `min` 미만에서 먼저 도달한 정점의 `min` 이상 경로가 누락된다).
-     - `hop >= min` 구간부터는 도달 정점을 `result_seen`에 합치고, 이미 `result_seen`에 포함된 정점은 재확장하지 않는다(`min <= d0 < d1`이면 `d0` 확장이 `d1` 이후 모든 도달 정점을 커버).
+     - `hop >= min` 구간부터는 도달 정점을 `result_seen`에 합친다. `result_seen`은 결과 중복 제거에만 쓰고, `hop < max`인 정점은 계속 확장한다.
      - `*0..max`는 `hop = 0`에서 시작 정점을 `result_seen`에 포함하고 동일 규칙으로 확장한다.
      - 확장 도중 frontier 크기가 `max_frontier`를 넘으면 실패로 종료한다.
 5. **수화·평가(`hydrate.rs`, `eval.rs`)**:

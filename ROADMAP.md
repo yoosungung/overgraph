@@ -84,11 +84,11 @@
 
 성공: 고정 길이 방향성 체인 `MATCH`가 멀티엣지 카디널리티를 보존해 기대 행을 반환하고, `*1..n`이 compact CSC reachability 탐색 결과와 같으며(`*2..n`/`*k` min 홉 포함), 상한 없는 `*`와 `from != to`의 다중 홉은 거절하고, 중간 frontier/수화 상한이 동작한다.
 
-- [ ] 고정 길이 방향성 체인 `MATCH`(예: `(a)-[:R1]->(b)-[:R2]->(c)`) 바인딩·탐색·수화
-- [ ] 가변 길이 상한 필수(`*1..n`/`*..n`/`*k`/`*0..n`), `from != to` 다중 홉 거절
-- [ ] compact CSC reachability expand(`hop < min` 홉별 중복 제거, `hop >= min` `result_seen` 가지치기; GraphBLAS(C)는 이후로 미룸)
-- [ ] 시작 정점 속성 조건 → view SELECT → ordinal
-- [ ] 중간 frontier 확장 상한 및 수화 키 상한
+- [x] 고정 길이 방향성 체인 `MATCH`(예: `(a)-[:R1]->(b)-[:R2]->(c)`) 바인딩·탐색·수화
+- [x] 가변 길이 상한 필수(`*1..n`/`*..n`/`*k`/`*0..n`), `from != to` 다중 홉 거절
+- [x] compact CSC reachability expand(`hop < min` 홉별 중복 제거, `result_seen`은 결과 중복 제거, `hop < max` 재확장; GraphBLAS(C)는 이후로 미룸)
+- [x] 시작 정점 속성 조건 → view SELECT → ordinal
+- [x] 중간 frontier 확장 상한 및 수화 키 상한
 
 ### M6 — Bolt 표면과 HTTP 관리 API (`crates/server/`)
 

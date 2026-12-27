@@ -38,7 +38,7 @@ impl Engine {
         reject_writes(cypher)?;
         let query = parse(cypher)?;
         let pinned = pin_current(&self.index_root, target)?;
-        execute_hop(&self.pool, &pinned, &query, &params).await
+        execute_pattern(&self.pool, &pinned, &query, &params).await
     }
 }
 
@@ -50,6 +50,22 @@ fn reject_writes(cypher: &str) -> Result<(), EngineError> {
         }
     }
     Ok(())
+}
+
+async fn execute_pattern(
+    pool: &TargetPool,
+    pinned: &Arc<PinnedGeneration>,
+    query: &Query,
+    params: &HashMap<String, TargetValue>,
+) -> Result<QueryOutput, EngineError> {
+    let rel0 = &query.pattern.rels[0];
+    if rel0.min_hops != 1 || rel0.max_hops != 1 {
+        return execute_varlen(pool, pinned, query, params).await;
+    }
+    if query.pattern.rels.len() > 1 {
+        return execute_chain(pool, pinned, query, params).await;
+    }
+    execute_hop(pool, pinned, query, params).await
 }
 
 async fn execute_hop(
@@ -215,6 +231,217 @@ async fn hydrate_edge(
         }
     }
     Ok(map)
+}
+
+async fn execute_chain(
+    pool: &TargetPool,
+    pinned: &Arc<PinnedGeneration>,
+    query: &Query,
+    params: &HashMap<String, TargetValue>,
+) -> Result<QueryOutput, EngineError> {
+    let pattern = &query.pattern;
+    let start_label = pattern.nodes[0]
+        .label
+        .clone()
+        .or_else(|| {
+            infer_label(
+                &pinned.mapping,
+                &pattern.rels[0].rel_type,
+                pattern.rels[0].dir,
+                true,
+            )
+        })
+        .ok_or_else(|| EngineError::Bind("cannot infer start label".into()))?;
+    let start_table = pinned
+        .keys
+        .get(&start_label)
+        .ok_or_else(|| EngineError::Bind(format!("missing keys for {start_label}")))?;
+    let start_var = pattern.nodes[0].var.clone().unwrap_or_else(|| "n0".into());
+    let start_node = find_node(&pinned.mapping, &start_label)?;
+    let start_keys = key_cols(start_node);
+
+    let mut frontier: Vec<(u32, Row, String)> = Vec::new();
+    for ord in 0..start_table.len() as u32 {
+        let mut row = Row {
+            vars: HashMap::new(),
+        };
+        row.vars.insert(
+            start_var.clone(),
+            hydrate_node(pool, pinned, start_node, start_table, &start_keys, ord).await?,
+        );
+        frontier.push((ord, row, start_label.clone()));
+    }
+
+    for (i, rel) in pattern.rels.iter().enumerate() {
+        let edge = find_edge(&pinned.mapping, &rel.rel_type)?;
+        let edge_index = pinned
+            .edges
+            .get(&rel.rel_type)
+            .ok_or_else(|| EngineError::Bind(format!("missing edges {}", rel.rel_type)))?;
+        let next_label = pattern.nodes[i + 1]
+            .label
+            .clone()
+            .or_else(|| infer_label(&pinned.mapping, &rel.rel_type, rel.dir, false))
+            .ok_or_else(|| EngineError::Bind("cannot infer chain label".into()))?;
+        let next_node = find_node(&pinned.mapping, &next_label)?;
+        let next_table = pinned
+            .keys
+            .get(&next_label)
+            .ok_or_else(|| EngineError::Bind(format!("missing keys for {next_label}")))?;
+        let next_keys = key_cols(next_node);
+        let next_var = pattern.nodes[i + 1]
+            .var
+            .clone()
+            .unwrap_or_else(|| format!("n{}", i + 1));
+        let rel_var = rel.var.clone().unwrap_or_else(|| format!("r{i}"));
+        let mut next_frontier = Vec::new();
+        for (ord, row, _) in frontier {
+            let pairs = if matches!(rel.dir, Dir::In) {
+                edge_index.reverse().expand(ord)
+            } else {
+                edge_index.forward.expand(ord)
+            };
+            for (dst, edge_ord) in pairs {
+                let mut nrow = row.clone();
+                nrow.vars.insert(
+                    next_var.clone(),
+                    hydrate_node(pool, pinned, next_node, next_table, &next_keys, dst).await?,
+                );
+                nrow.vars.insert(
+                    rel_var.clone(),
+                    hydrate_edge(pool, pinned, edge, edge_ord).await?,
+                );
+                next_frontier.push((dst, nrow, next_label.clone()));
+            }
+        }
+        if next_frontier.len() > 10_000 {
+            return Err(EngineError::Execute("frontier limit exceeded".into()));
+        }
+        frontier = next_frontier;
+    }
+
+    let mut rows: Vec<Row> = frontier.into_iter().map(|(_, r, _)| r).collect();
+    if let Some(expr) = &query.where_clause {
+        rows = filter_rows(rows, expr, params)?;
+    }
+    let (columns, out) = project(query, rows)?;
+    Ok(QueryOutput { columns, rows: out })
+}
+
+async fn execute_varlen(
+    pool: &TargetPool,
+    pinned: &Arc<PinnedGeneration>,
+    query: &Query,
+    params: &HashMap<String, TargetValue>,
+) -> Result<QueryOutput, EngineError> {
+    let pattern = &query.pattern;
+    let rel = &pattern.rels[0];
+    let edge = find_edge(&pinned.mapping, &rel.rel_type)?;
+    let from = edge["from"].as_str().unwrap();
+    let to = edge["to"].as_str().unwrap();
+    if from != to && rel.max_hops > 1 {
+        return Err(EngineError::Bind(
+            "variable-length path with from != to and max_hops > 1 is rejected".into(),
+        ));
+    }
+    let start_label = pattern.nodes[0]
+        .label
+        .clone()
+        .unwrap_or_else(|| from.to_string());
+    let end_label = pattern.nodes[1]
+        .label
+        .clone()
+        .unwrap_or_else(|| to.to_string());
+    let start_table = pinned.keys.get(&start_label).unwrap();
+    let end_table = pinned.keys.get(&end_label).unwrap();
+    let start_node = find_node(&pinned.mapping, &start_label)?;
+    let end_node = find_node(&pinned.mapping, &end_label)?;
+    let edge_index = pinned.edges.get(&rel.rel_type).unwrap();
+    let start_var = pattern.nodes[0].var.clone().unwrap_or_else(|| "a".into());
+    let end_var = pattern.nodes[1].var.clone().unwrap_or_else(|| "b".into());
+
+    let mut rows = Vec::new();
+    for start in 0..start_table.len() as u32 {
+        let reached = reachability(
+            edge_index,
+            rel.dir,
+            start,
+            rel.min_hops,
+            rel.max_hops,
+            10_000,
+        )?;
+        for dst in reached {
+            let mut row = Row {
+                vars: HashMap::new(),
+            };
+            row.vars.insert(
+                start_var.clone(),
+                hydrate_node(
+                    pool,
+                    pinned,
+                    start_node,
+                    start_table,
+                    &key_cols(start_node),
+                    start,
+                )
+                .await?,
+            );
+            row.vars.insert(
+                end_var.clone(),
+                hydrate_node(pool, pinned, end_node, end_table, &key_cols(end_node), dst).await?,
+            );
+            rows.push(row);
+        }
+    }
+    if let Some(expr) = &query.where_clause {
+        rows = filter_rows(rows, expr, params)?;
+    }
+    let (columns, out) = project(query, rows)?;
+    Ok(QueryOutput { columns, rows: out })
+}
+
+fn reachability(
+    edge_index: &overgraph_index::EdgeIndex,
+    dir: Dir,
+    start: u32,
+    min_hops: u32,
+    max_hops: u32,
+    max_frontier: usize,
+) -> Result<Vec<u32>, EngineError> {
+    let mut result_seen = std::collections::HashSet::new();
+    let mut frontier = vec![start];
+    if min_hops == 0 {
+        result_seen.insert(start);
+    }
+    for hop in 1..=max_hops {
+        let mut next_seen = std::collections::HashSet::new();
+        let mut next = Vec::new();
+        for src in frontier {
+            let pairs = if matches!(dir, Dir::In) {
+                edge_index.reverse().expand(src)
+            } else {
+                edge_index.forward.expand(src)
+            };
+            for (dst, _) in pairs {
+                if next_seen.insert(dst) {
+                    next.push(dst);
+                    if hop >= min_hops {
+                        result_seen.insert(dst);
+                    }
+                }
+            }
+        }
+        if next.len() > max_frontier {
+            return Err(EngineError::Execute("frontier limit exceeded".into()));
+        }
+        frontier = next;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+    let mut out: Vec<u32> = result_seen.into_iter().collect();
+    out.sort();
+    Ok(out)
 }
 
 fn find_node<'a>(docs: &'a [Value], name: &str) -> Result<&'a Value, EngineError> {
