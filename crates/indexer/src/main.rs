@@ -14,14 +14,15 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let sqlite = match cli.target_sqlite {
-        Some(p) => p,
-        None => {
-            eprintln!("--target-sqlite required in first range");
+    let pool = match (&cli.target_sqlite, &cli.target_postgres) {
+        (Some(path), None) => TargetPool::connect_sqlite_readonly(path).await,
+        (None, Some(url)) => TargetPool::connect_postgres_readonly(url).await,
+        _ => {
+            eprintln!("exactly one of --target-sqlite or --target-postgres is required");
             return ExitCode::from(2);
         }
     };
-    let pool = match TargetPool::connect_sqlite_readonly(&sqlite).await {
+    let pool = match pool {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");

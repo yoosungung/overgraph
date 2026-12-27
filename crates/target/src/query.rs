@@ -259,19 +259,7 @@ async fn fetch_all(
         }
         TargetPool::Postgres(p) => {
             if binds.first() == Some(&TargetValue::String("__pg_array__".into())) {
-                let ints: Vec<i64> = binds[1..]
-                    .iter()
-                    .filter_map(|v| match v {
-                        TargetValue::Int(n) => Some(*n),
-                        _ => None,
-                    })
-                    .collect();
-                let rows = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
-                    .bind(&ints)
-                    .fetch_all(p)
-                    .await
-                    .map_err(|e| TargetError::Query(e.to_string()))?;
-                return rows.iter().map(|r| decode_pg_row(r, columns)).collect();
+                return fetch_pg_key_array(p, sql, columns, &binds[1..]).await;
             }
             let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()));
             for b in binds {
@@ -284,6 +272,63 @@ async fn fetch_all(
             rows.iter().map(|r| decode_pg_row(r, columns)).collect()
         }
     }
+}
+
+async fn fetch_pg_key_array(
+    pool: &sqlx::PgPool,
+    sql: &str,
+    columns: &[String],
+    keys: &[TargetValue],
+) -> Result<Vec<Vec<TargetValue>>, TargetError> {
+    let rows = match keys.first() {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&[] as &[i64])
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Int(_)) => {
+            let mut ints = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Int(n) => ints.push(*n),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&ints)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::String(_)) => {
+            let mut texts = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::String(s) => texts.push(s.clone()),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&texts)
+                .fetch_all(pool)
+                .await
+        }
+        Some(_) => {
+            return Err(TargetError::validation(
+                "postgres hydrate key type is not supported",
+            ))
+        }
+    }
+    .map_err(|e| TargetError::Query(e.to_string()))?;
+    rows.iter().map(|r| decode_pg_row(r, columns)).collect()
 }
 
 fn bind_sqlite<'q>(

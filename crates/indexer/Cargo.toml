@@ -18,7 +18,11 @@ tokio = { workspace = true, features = ["fs"] }
 [dev-dependencies]
 tempfile.workspace = true
 tokio.workspace = true
-sqlx.workspace = true
+sqlx = { version = "=0.9.1", default-features = false, features = [
+  "runtime-tokio",
+  "sqlite",
+  "postgres",
+] }
 serde_json.workspace = true
 
 [[bin]]

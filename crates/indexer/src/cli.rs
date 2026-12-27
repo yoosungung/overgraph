@@ -6,6 +6,7 @@ pub struct Cli {
     pub index_root: String,
     pub target: String,
     pub target_sqlite: Option<String>,
+    pub target_postgres: Option<String>,
     pub retain: usize,
     pub dry_run: bool,
 }
@@ -13,7 +14,7 @@ pub struct Cli {
 pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!(
-            "overgraph-indexer --catalog <path> --index-root <path> --target <id> --target-sqlite <path> [--retain N] [--dry-run]"
+            "overgraph-indexer --catalog <path> --index-root <path> --target <id> (--target-sqlite <path> | --target-postgres <url>) [--retain N] [--dry-run]"
         );
         std::process::exit(0);
     }
@@ -21,6 +22,7 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
     let mut index_root = None;
     let mut target = None;
     let mut target_sqlite = None;
+    let mut target_postgres = None;
     let mut retain = 2usize;
     let mut dry_run = false;
     let mut i = 1;
@@ -42,6 +44,10 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
                 target_sqlite = args.get(i + 1).cloned();
                 i += 2;
             }
+            "--target-postgres" => {
+                target_postgres = args.get(i + 1).cloned();
+                i += 2;
+            }
             "--retain" => {
                 retain = args
                     .get(i + 1)
@@ -57,12 +63,22 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
             other => return Err(IndexerError::Args(format!("unknown argument {other}"))),
         }
     }
-    Ok(Cli {
+    let cli = Cli {
         catalog: catalog.ok_or_else(|| IndexerError::Args("--catalog required".into()))?,
         index_root: index_root.ok_or_else(|| IndexerError::Args("--index-root required".into()))?,
         target: target.ok_or_else(|| IndexerError::Args("--target required".into()))?,
         target_sqlite,
+        target_postgres,
         retain,
         dry_run,
-    })
+    };
+    match (&cli.target_sqlite, &cli.target_postgres) {
+        (Some(_), None) | (None, Some(_)) => Ok(cli),
+        (None, None) => Err(IndexerError::Args(
+            "exactly one of --target-sqlite or --target-postgres is required".into(),
+        )),
+        (Some(_), Some(_)) => Err(IndexerError::Args(
+            "use only one of --target-sqlite or --target-postgres".into(),
+        )),
+    }
 }

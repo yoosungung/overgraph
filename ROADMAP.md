@@ -101,6 +101,20 @@
 - [x] 행 상한·타임아웃·타깃 RDB 보호(`statement_timeout`, 커넥션 풀 상한)
 - [x] Postgres 타깃 공식 Neo4j 드라이버 스모크
 
+### M7 — loom Puppy 대체 (소비자 맞춤)
+
+성공: loom dart `puppy-postgres`를 타깃으로 인덱스를 빌드하고, 임원 1-hop Bolt 질의가 SQL과 같은 행을 반환한다. Cypher는 loom MCP Core IR이 스토어에 보내는 읽기 부분집합을 받는다.
+
+- [x] indexer CLI Postgres 타깃 (`--target-postgres` / `--config`)
+- [ ] 노드 단독 `MATCH` (관계 없는 엔티티 조회)
+- [ ] bind용 리스트·맵 파라미터 또는 `UNWIND $bindings`
+- [ ] 관계 인라인 속성 · `OPTIONAL MATCH` · `WITH` (loom MCP·dart CQ)
+- [ ] 속성 있는 엣지 key, PG view/materialized view를 table 문서로 등록
+
+### M8 — loom Hydra 대체
+
+M7 이후. Hydra Active 그래프를 같은 읽기 엔진으로 조회한다. 쓰기 정본을 PG로 둘지 Overgraph에 쓰기 경로를 둘지는 loom ROADMAP M10 착수 때 정한다.
+
 ## 미결정
 
-없음. D1–D10은 완료에 기록했다.
+- Hydra 대체 시 그래프 쓰기 정본 위치 (PG 테이블 vs Overgraph 쓰기 저장소)

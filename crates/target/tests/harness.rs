@@ -215,3 +215,67 @@ async fn postgres_harness_when_configured() {
         other => panic!("unexpected amount {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn postgres_hydrate_text_keys_when_configured() {
+    let url = std::env::var("OVERGRAPH_TEST_PG_URL")
+        .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:55432/postgres".into());
+    let Ok(admin) = sqlx::PgPool::connect(&url).await else {
+        return;
+    };
+    for stmt in [
+        "DROP SCHEMA IF EXISTS dart_keys CASCADE",
+        "CREATE SCHEMA dart_keys",
+        "CREATE TABLE dart_keys.organization (ext_id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+        "INSERT INTO dart_keys.organization VALUES ('01728167', '아이지넷'), ('00126380', '삼성전자')",
+    ] {
+        sqlx::query(stmt).execute(&admin).await.unwrap();
+    }
+    admin.close().await;
+
+    let pool = TargetPool::connect_postgres_readonly(&url).await.unwrap();
+    let docs = vec![
+        json!({
+            "kind": "table",
+            "name": "organization",
+            "target": "dart",
+            "db": "postgres",
+            "schema": "dart_keys",
+            "table": "organization",
+            "columns": [
+                {"name": "ext_id", "type": "text", "nullable": false},
+                {"name": "name", "type": "text", "nullable": false}
+            ],
+            "pk": ["ext_id"],
+            "fk": [],
+            "scope_filter": null,
+            "default_filter": null
+        }),
+        json!({
+            "kind": "view",
+            "name": "organization",
+            "target": "dart",
+            "combine": "join",
+            "sources": [{"kind": "table", "table": "organization"}],
+            "joins": [],
+            "columns": [
+                {"name": "ext_id", "mappings": [{"source": "organization", "column": "ext_id"}]},
+                {"name": "name", "mappings": [{"source": "organization", "column": "name"}]}
+            ]
+        }),
+    ];
+    let rows = hydrate_by_keys(
+        &pool,
+        &docs,
+        "organization",
+        &["ext_id".into(), "name".into()],
+        &["ext_id".into()],
+        &[vec![TargetValue::String("01728167".into())]],
+        10,
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][0], TargetValue::String("01728167".into()));
+    assert_eq!(rows[0][1], TargetValue::String("아이지넷".into()));
+}

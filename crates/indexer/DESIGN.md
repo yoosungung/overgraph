@@ -13,6 +13,8 @@ ETL 완료 직후 타깃 RDB에서 노드/엣지 view를 스트리밍으로 읽�
 cargo test -p overgraph-indexer
 cargo run -p overgraph-indexer -- --help
 cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dw --target-sqlite dw.db
+cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dart --target-postgres "$OVERGRAPH_DART_URL"
+OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-indexer --test pg_build
 ```
 
 ## 예정 모듈
@@ -30,6 +32,8 @@ cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --ta
 - `--catalog <path>`: 임베디드 SQLite 카탈로그 DB 경로(RO 오픈).
 - `--index-root <path>`: 인덱스 루트 디렉터리.
 - `--target <id>`: 빌드할 타깃 id(멀티 타깃 중 1개 지정).
+- `--target-sqlite <path>`: SQLite 타깃 파일. `--target-postgres`와 배타.
+- `--target-postgres <url>`: Postgres 타깃 DSN. `--target-sqlite`와 배타.
 - `--retain <N>`: 게시 후 최소 보존할 최근 세대 수(기본값 2; 활성 pin 중인 구세대는 별도 보존).
 - `--dry-run`: 검증과 카운트 집계만 수행하고 세대 게시·`current` 교체 생략.
 - `-h` / `--help`: stdout 도움말 출력 후 exit 0.
