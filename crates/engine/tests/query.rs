@@ -51,6 +51,7 @@ async fn world() -> (tempfile::TempDir, Engine) {
         Engine {
             index_root,
             pool: tpool,
+            limits: overgraph_engine::Limits::default(),
         },
     )
 }
@@ -107,6 +108,31 @@ async fn one_hop_forward_reverse_where_agg_order() {
         .await
         .unwrap();
     assert_eq!(ordered.rows.len(), 1);
+
+    let distinct = engine
+        .execute(
+            "dw",
+            "MATCH (c:Customer)-[:BOUGHT]->(p:Product) RETURN DISTINCT p.product_name",
+            HashMap::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(distinct.rows.len(), 1);
+}
+
+#[tokio::test]
+async fn hydrate_and_frontier_limits_are_enforced() {
+    let (_dir, mut engine) = world().await;
+    engine.limits.max_hydrate_keys = 1;
+    let err = engine
+        .execute(
+            "dw",
+            "MATCH (c:Customer)-[r:BOUGHT]->(p:Product) RETURN r.sale_id",
+            HashMap::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("hydrate"), "{err}");
 }
 
 #[tokio::test]

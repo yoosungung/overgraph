@@ -64,6 +64,11 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
                 engine: Engine {
                     index_root: config.index_root.clone(),
                     pool,
+                    limits: overgraph_engine::Limits {
+                        max_rows: config.max_rows,
+                        max_frontier: config.max_frontier,
+                        max_hydrate_keys: config.max_hydrate_keys,
+                    },
                 },
             },
         );

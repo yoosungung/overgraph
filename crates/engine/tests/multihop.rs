@@ -104,6 +104,7 @@ async fn world() -> (tempfile::TempDir, Engine) {
         Engine {
             index_root,
             pool: tpool,
+            limits: overgraph_engine::Limits::default(),
         },
     )
 }
@@ -168,4 +169,19 @@ async fn varlen_reachability_includes_min_hops() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("from != to"));
+}
+
+#[tokio::test]
+async fn frontier_limit_is_enforced() {
+    let (_dir, mut engine) = world().await;
+    engine.limits.max_frontier = 0;
+    let err = engine
+        .execute(
+            "dw",
+            "MATCH (a:Customer)-[:KNOWS*1..2]->(b:Customer) WHERE a.customer_id = 1 RETURN b.customer_id",
+            HashMap::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("frontier"), "{err}");
 }

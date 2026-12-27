@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use overgraph_index::{decode_key, pin_current, PinnedGeneration};
-use overgraph_target::{hydrate_by_keys, TargetPool, TargetValue};
+use overgraph_index::{decode_key, encode_key, pin_current, PinnedGeneration};
+use overgraph_target::{hydrate_by_keys, select_start_keys, TargetPool, TargetValue};
 use serde_json::Value;
 
 pub use error::EngineError;
@@ -15,7 +15,46 @@ pub use eval::Cell;
 pub use parser::parse;
 
 use eval::{filter_rows, project, Row};
-use parser::{Dir, Query};
+use parser::{CmpOp, Dir, Expr, Lit, NodePat, Query};
+
+#[derive(Clone, Debug)]
+pub struct Limits {
+    pub max_rows: usize,
+    pub max_frontier: usize,
+    pub max_hydrate_keys: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_rows: 10_000,
+            max_frontier: 10_000,
+            max_hydrate_keys: 10_000,
+        }
+    }
+}
+
+struct Budget {
+    keys: std::collections::HashSet<Vec<u8>>,
+    max_hydrate_keys: usize,
+}
+
+impl Budget {
+    fn new(max_hydrate_keys: usize) -> Self {
+        Self {
+            keys: std::collections::HashSet::new(),
+            max_hydrate_keys,
+        }
+    }
+
+    fn touch(&mut self, key: &[u8]) -> Result<(), EngineError> {
+        self.keys.insert(key.to_vec());
+        if self.keys.len() > self.max_hydrate_keys {
+            return Err(EngineError::Execute("hydrate key limit exceeded".into()));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug)]
 pub struct QueryOutput {
@@ -26,6 +65,7 @@ pub struct QueryOutput {
 pub struct Engine {
     pub index_root: std::path::PathBuf,
     pub pool: TargetPool,
+    pub limits: Limits,
 }
 
 impl Engine {
@@ -38,7 +78,11 @@ impl Engine {
         reject_writes(cypher)?;
         let query = parse(cypher)?;
         let pinned = pin_current(&self.index_root, target)?;
-        execute_pattern(&self.pool, &pinned, &query, &params).await
+        let out = execute_pattern(&self.pool, &pinned, &query, &params, &self.limits).await?;
+        if out.rows.len() > self.limits.max_rows {
+            return Err(EngineError::Execute("row limit exceeded".into()));
+        }
+        Ok(out)
     }
 }
 
@@ -57,15 +101,16 @@ async fn execute_pattern(
     pinned: &Arc<PinnedGeneration>,
     query: &Query,
     params: &HashMap<String, TargetValue>,
+    limits: &Limits,
 ) -> Result<QueryOutput, EngineError> {
     let rel0 = &query.pattern.rels[0];
     if rel0.min_hops != 1 || rel0.max_hops != 1 {
-        return execute_varlen(pool, pinned, query, params).await;
+        return execute_varlen(pool, pinned, query, params, limits).await;
     }
     if query.pattern.rels.len() > 1 {
-        return execute_chain(pool, pinned, query, params).await;
+        return execute_chain(pool, pinned, query, params, limits).await;
     }
-    execute_hop(pool, pinned, query, params).await
+    execute_hop(pool, pinned, query, params, limits).await
 }
 
 async fn execute_hop(
@@ -73,6 +118,7 @@ async fn execute_hop(
     pinned: &Arc<PinnedGeneration>,
     query: &Query,
     params: &HashMap<String, TargetValue>,
+    limits: &Limits,
 ) -> Result<QueryOutput, EngineError> {
     let hop = &query.hop;
     let start_label = hop
@@ -110,33 +156,119 @@ async fn execute_hop(
         .get(&hop.rel.rel_type)
         .ok_or_else(|| EngineError::Bind(format!("missing edges {}", hop.rel.rel_type)))?;
 
+    let start_filters =
+        collect_eq_filters(&start_var, &hop.start, query.where_clause.as_ref(), params)?;
+    let end_filters = collect_eq_filters(&end_var, &hop.end, query.where_clause.as_ref(), params)?;
+    let expand_from_end = start_filters.is_empty() && !end_filters.is_empty();
+    let mut budget = Budget::new(limits.max_hydrate_keys);
     let mut rows = Vec::new();
-    let n = start_table.len() as u32;
-    for ord in 0..n {
-        let expand_from_end = matches!(hop.rel.dir, Dir::In);
-        let pairs = if expand_from_end {
-            // MATCH (a)<-[:R]-(b) means b -R-> a, so reverse from start a
-            edge_index.reverse().expand(ord)
-        } else {
-            edge_index.forward.expand(ord)
-        };
-        for (dst, edge_ord) in pairs {
-            let mut row = Row {
-                vars: HashMap::new(),
+    if expand_from_end {
+        let ords = candidate_ordinals(
+            pool,
+            pinned,
+            node_end,
+            end_table,
+            &end_keys,
+            &end_filters,
+            limits.max_hydrate_keys,
+        )
+        .await?;
+        for ord in ords {
+            let pairs = if matches!(hop.rel.dir, Dir::In) {
+                edge_index.forward.expand(ord)
+            } else {
+                edge_index.reverse().expand(ord)
             };
-            row.vars.insert(
-                start_var.clone(),
-                hydrate_node(pool, pinned, node_start, start_table, &start_keys, ord).await?,
-            );
-            row.vars.insert(
-                end_var.clone(),
-                hydrate_node(pool, pinned, node_end, end_table, &end_keys, dst).await?,
-            );
-            row.vars.insert(
-                rel_var.clone(),
-                hydrate_edge(pool, pinned, edge, edge_ord).await?,
-            );
-            rows.push(row);
+            for (dst, edge_ord) in pairs {
+                let mut row = Row {
+                    vars: HashMap::new(),
+                };
+                row.vars.insert(
+                    end_var.clone(),
+                    hydrate_node(
+                        pool,
+                        pinned,
+                        node_end,
+                        end_table,
+                        &end_keys,
+                        ord,
+                        &mut budget,
+                    )
+                    .await?,
+                );
+                row.vars.insert(
+                    start_var.clone(),
+                    hydrate_node(
+                        pool,
+                        pinned,
+                        node_start,
+                        start_table,
+                        &start_keys,
+                        dst,
+                        &mut budget,
+                    )
+                    .await?,
+                );
+                row.vars.insert(
+                    rel_var.clone(),
+                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
+                );
+                rows.push(row);
+            }
+        }
+    } else {
+        let ords = candidate_ordinals(
+            pool,
+            pinned,
+            node_start,
+            start_table,
+            &start_keys,
+            &start_filters,
+            limits.max_hydrate_keys,
+        )
+        .await?;
+        for ord in ords {
+            let pairs = if matches!(hop.rel.dir, Dir::In) {
+                edge_index.reverse().expand(ord)
+            } else {
+                edge_index.forward.expand(ord)
+            };
+            for (dst, edge_ord) in pairs {
+                let mut row = Row {
+                    vars: HashMap::new(),
+                };
+                row.vars.insert(
+                    start_var.clone(),
+                    hydrate_node(
+                        pool,
+                        pinned,
+                        node_start,
+                        start_table,
+                        &start_keys,
+                        ord,
+                        &mut budget,
+                    )
+                    .await?,
+                );
+                row.vars.insert(
+                    end_var.clone(),
+                    hydrate_node(
+                        pool,
+                        pinned,
+                        node_end,
+                        end_table,
+                        &end_keys,
+                        dst,
+                        &mut budget,
+                    )
+                    .await?,
+                );
+                row.vars.insert(
+                    rel_var.clone(),
+                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
+                );
+                rows.push(row);
+            }
         }
     }
 
@@ -154,10 +286,12 @@ async fn hydrate_node(
     table: &overgraph_index::KeyTable,
     key_cols: &[String],
     ord: u32,
+    budget: &mut Budget,
 ) -> Result<HashMap<String, Cell>, EngineError> {
     let bytes = table
         .key(ord)
         .ok_or_else(|| EngineError::Execute("bad ordinal".into()))?;
+    budget.touch(bytes)?;
     let key_vals = decode_key(bytes)?;
     let view = node["view"].as_str().unwrap();
     let mut cols = key_cols.to_vec();
@@ -194,6 +328,7 @@ async fn hydrate_edge(
     pinned: &PinnedGeneration,
     edge: &Value,
     edge_ord: u64,
+    budget: &mut Budget,
 ) -> Result<HashMap<String, Cell>, EngineError> {
     let mut map = HashMap::new();
     let Some(keys) = pinned.edge_keys.get(edge["name"].as_str().unwrap()) else {
@@ -202,6 +337,7 @@ async fn hydrate_edge(
     let Some(bytes) = keys.get(edge_ord as usize) else {
         return Ok(map);
     };
+    budget.touch(bytes)?;
     let key_vals = decode_key(bytes)?;
     let key_cols = key_cols(edge);
     let view = edge["view"].as_str().unwrap();
@@ -238,6 +374,7 @@ async fn execute_chain(
     pinned: &Arc<PinnedGeneration>,
     query: &Query,
     params: &HashMap<String, TargetValue>,
+    limits: &Limits,
 ) -> Result<QueryOutput, EngineError> {
     let pattern = &query.pattern;
     let start_label = pattern.nodes[0]
@@ -260,14 +397,40 @@ async fn execute_chain(
     let start_node = find_node(&pinned.mapping, &start_label)?;
     let start_keys = key_cols(start_node);
 
+    let start_filters = collect_eq_filters(
+        &start_var,
+        &pattern.nodes[0],
+        query.where_clause.as_ref(),
+        params,
+    )?;
+    let start_ords = candidate_ordinals(
+        pool,
+        pinned,
+        start_node,
+        start_table,
+        &start_keys,
+        &start_filters,
+        limits.max_hydrate_keys,
+    )
+    .await?;
+    let mut budget = Budget::new(limits.max_hydrate_keys);
     let mut frontier: Vec<(u32, Row, String)> = Vec::new();
-    for ord in 0..start_table.len() as u32 {
+    for ord in start_ords {
         let mut row = Row {
             vars: HashMap::new(),
         };
         row.vars.insert(
             start_var.clone(),
-            hydrate_node(pool, pinned, start_node, start_table, &start_keys, ord).await?,
+            hydrate_node(
+                pool,
+                pinned,
+                start_node,
+                start_table,
+                &start_keys,
+                ord,
+                &mut budget,
+            )
+            .await?,
         );
         frontier.push((ord, row, start_label.clone()));
     }
@@ -305,16 +468,25 @@ async fn execute_chain(
                 let mut nrow = row.clone();
                 nrow.vars.insert(
                     next_var.clone(),
-                    hydrate_node(pool, pinned, next_node, next_table, &next_keys, dst).await?,
+                    hydrate_node(
+                        pool,
+                        pinned,
+                        next_node,
+                        next_table,
+                        &next_keys,
+                        dst,
+                        &mut budget,
+                    )
+                    .await?,
                 );
                 nrow.vars.insert(
                     rel_var.clone(),
-                    hydrate_edge(pool, pinned, edge, edge_ord).await?,
+                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
                 );
                 next_frontier.push((dst, nrow, next_label.clone()));
             }
         }
-        if next_frontier.len() > 10_000 {
+        if next_frontier.len() > limits.max_frontier {
             return Err(EngineError::Execute("frontier limit exceeded".into()));
         }
         frontier = next_frontier;
@@ -333,6 +505,7 @@ async fn execute_varlen(
     pinned: &Arc<PinnedGeneration>,
     query: &Query,
     params: &HashMap<String, TargetValue>,
+    limits: &Limits,
 ) -> Result<QueryOutput, EngineError> {
     let pattern = &query.pattern;
     let rel = &pattern.rels[0];
@@ -360,15 +533,32 @@ async fn execute_varlen(
     let start_var = pattern.nodes[0].var.clone().unwrap_or_else(|| "a".into());
     let end_var = pattern.nodes[1].var.clone().unwrap_or_else(|| "b".into());
 
+    let start_filters = collect_eq_filters(
+        &start_var,
+        &pattern.nodes[0],
+        query.where_clause.as_ref(),
+        params,
+    )?;
+    let start_ords = candidate_ordinals(
+        pool,
+        pinned,
+        start_node,
+        start_table,
+        &key_cols(start_node),
+        &start_filters,
+        limits.max_hydrate_keys,
+    )
+    .await?;
+    let mut budget = Budget::new(limits.max_hydrate_keys);
     let mut rows = Vec::new();
-    for start in 0..start_table.len() as u32 {
+    for start in start_ords {
         let reached = reachability(
             edge_index,
             rel.dir,
             start,
             rel.min_hops,
             rel.max_hops,
-            10_000,
+            limits.max_frontier,
         )?;
         for dst in reached {
             let mut row = Row {
@@ -383,12 +573,22 @@ async fn execute_varlen(
                     start_table,
                     &key_cols(start_node),
                     start,
+                    &mut budget,
                 )
                 .await?,
             );
             row.vars.insert(
                 end_var.clone(),
-                hydrate_node(pool, pinned, end_node, end_table, &key_cols(end_node), dst).await?,
+                hydrate_node(
+                    pool,
+                    pinned,
+                    end_node,
+                    end_table,
+                    &key_cols(end_node),
+                    dst,
+                    &mut budget,
+                )
+                .await?,
             );
             rows.push(row);
         }
@@ -442,6 +642,93 @@ fn reachability(
     let mut out: Vec<u32> = result_seen.into_iter().collect();
     out.sort();
     Ok(out)
+}
+
+fn collect_eq_filters(
+    var: &str,
+    node: &NodePat,
+    where_clause: Option<&Expr>,
+    params: &HashMap<String, TargetValue>,
+) -> Result<Vec<(String, TargetValue)>, EngineError> {
+    let mut out = Vec::new();
+    for (prop, lit) in &node.props {
+        out.push((prop.clone(), lit_value(lit, params)?));
+    }
+    if let Some(expr) = where_clause {
+        collect_and_eq(expr, var, params, &mut out)?;
+    }
+    Ok(out)
+}
+
+fn collect_and_eq(
+    expr: &Expr,
+    var: &str,
+    params: &HashMap<String, TargetValue>,
+    out: &mut Vec<(String, TargetValue)>,
+) -> Result<(), EngineError> {
+    match expr {
+        Expr::And(a, b) => {
+            collect_and_eq(a, var, params, out)?;
+            collect_and_eq(b, var, params, out)?;
+        }
+        Expr::Cmp {
+            op: CmpOp::Eq,
+            left,
+            right,
+        } => {
+            if let (Expr::Prop { var: v, prop }, Expr::Lit(lit)) = (left.as_ref(), right.as_ref()) {
+                if v == var {
+                    out.push((prop.clone(), lit_value(lit, params)?));
+                }
+            } else if let (Expr::Lit(lit), Expr::Prop { var: v, prop }) =
+                (left.as_ref(), right.as_ref())
+            {
+                if v == var {
+                    out.push((prop.clone(), lit_value(lit, params)?));
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn lit_value(lit: &Lit, params: &HashMap<String, TargetValue>) -> Result<TargetValue, EngineError> {
+    Ok(match lit {
+        Lit::Null => TargetValue::Null,
+        Lit::Bool(v) => TargetValue::Bool(*v),
+        Lit::Int(v) => TargetValue::Int(*v),
+        Lit::Float(v) => TargetValue::Float(*v),
+        Lit::String(v) => TargetValue::String(v.clone()),
+        Lit::Param(name) => params
+            .get(name)
+            .cloned()
+            .ok_or_else(|| EngineError::Execute(format!("missing parameter ${name}")))?,
+    })
+}
+
+async fn candidate_ordinals(
+    pool: &TargetPool,
+    pinned: &PinnedGeneration,
+    node: &Value,
+    table: &overgraph_index::KeyTable,
+    key_cols: &[String],
+    filters: &[(String, TargetValue)],
+    max_keys: usize,
+) -> Result<Vec<u32>, EngineError> {
+    if filters.is_empty() {
+        return Ok((0..table.len() as u32).collect());
+    }
+    let view = node["view"].as_str().unwrap();
+    let keys = select_start_keys(pool, &pinned.mapping, view, key_cols, filters, max_keys).await?;
+    let mut ords = Vec::new();
+    for key in keys {
+        let encoded = encode_key(&key)?;
+        if let Some(ord) = table.ordinal(&encoded) {
+            ords.push(ord);
+        }
+    }
+    Ok(ords)
 }
 
 fn find_node<'a>(docs: &'a [Value], name: &str) -> Result<&'a Value, EngineError> {
