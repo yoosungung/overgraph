@@ -1,0 +1,345 @@
+use futures::stream::{self, BoxStream, StreamExt};
+use serde_json::Value;
+use sqlx::Row;
+
+use crate::compile::{compile_view_select, CompiledSelect};
+use crate::decode::{decode_pg_row, decode_sqlite_row};
+use crate::dialect::Dialect;
+use crate::error::TargetError;
+use crate::guard::assert_read_select;
+use crate::pool::TargetPool;
+use crate::value::TargetValue;
+
+const SQLITE_CHUNK: usize = 400;
+
+pub async fn stream_view_columns(
+    pool: &TargetPool,
+    docs: &[Value],
+    view: &str,
+    columns: &[String],
+) -> Result<BoxStream<'static, Result<Vec<TargetValue>, TargetError>>, TargetError> {
+    let compiled = compile_view_select(pool.dialect(), docs, view, Some(columns))?;
+    fetch_stream(pool, compiled).await
+}
+
+pub async fn hydrate_by_keys(
+    pool: &TargetPool,
+    docs: &[Value],
+    view: &str,
+    columns: &[String],
+    key_columns: &[String],
+    keys: &[Vec<TargetValue>],
+    max_rows: usize,
+) -> Result<Vec<Vec<TargetValue>>, TargetError> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    let compiled = compile_view_select(pool.dialect(), docs, view, Some(columns))?;
+    let mut rows = Vec::new();
+    for chunk in keys.chunks(chunk_size(pool.dialect(), key_columns.len())) {
+        let (sql, binds) = hydration_sql(pool.dialect(), &compiled, key_columns, chunk)?;
+        assert_read_select(&sql)?;
+        let mut part = fetch_all(pool, &sql, &compiled.columns, &binds).await?;
+        rows.append(&mut part);
+        if rows.len() > max_rows {
+            return Err(TargetError::validation(format!(
+                "hydrate exceeded max_rows {max_rows}"
+            )));
+        }
+    }
+    Ok(rows)
+}
+
+pub async fn select_start_keys(
+    pool: &TargetPool,
+    docs: &[Value],
+    view: &str,
+    key_columns: &[String],
+    filters: &[(String, TargetValue)],
+    max_rows: usize,
+) -> Result<Vec<Vec<TargetValue>>, TargetError> {
+    let mut compiled_cols = key_columns.to_vec();
+    for (col, _) in filters {
+        if !compiled_cols.iter().any(|c| c == col) {
+            compiled_cols.push(col.clone());
+        }
+    }
+    let compiled = compile_view_select(pool.dialect(), docs, view, Some(&compiled_cols))?;
+    let dialect = pool.dialect();
+    let mut sql = format!(
+        "SELECT {} FROM ({}) AS {}",
+        key_columns
+            .iter()
+            .map(|c| dialect.quote_ident(c))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", "),
+        compiled.sql,
+        dialect.quote_ident("v")?
+    );
+    let mut binds = Vec::new();
+    if !filters.is_empty() {
+        let mut preds = Vec::new();
+        for (i, (col, val)) in filters.iter().enumerate() {
+            preds.push(format!(
+                "{} = {}",
+                dialect.quote_ident(col)?,
+                dialect.placeholder(i + 1)
+            ));
+            binds.push(val.clone());
+        }
+        sql.push_str(" WHERE ");
+        sql.push_str(&preds.join(" AND "));
+    }
+    sql.push_str(&format!(" LIMIT {max_rows}"));
+    assert_read_select(&sql)?;
+    fetch_all(pool, &sql, key_columns, &binds).await
+}
+
+fn chunk_size(dialect: Dialect, key_arity: usize) -> usize {
+    match dialect {
+        Dialect::Sqlite => (SQLITE_CHUNK / key_arity.max(1)).max(1),
+        Dialect::Postgres => 500,
+    }
+}
+
+fn hydration_sql(
+    dialect: Dialect,
+    compiled: &CompiledSelect,
+    key_columns: &[String],
+    keys: &[Vec<TargetValue>],
+) -> Result<(String, Vec<TargetValue>), TargetError> {
+    let proj = compiled
+        .columns
+        .iter()
+        .map(|c| dialect.quote_ident(c))
+        .collect::<Result<Vec<_>, _>>()?
+        .join(", ");
+    let mut sql = format!(
+        "SELECT {proj} FROM ({}) AS {}",
+        compiled.sql,
+        dialect.quote_ident("v")?
+    );
+    let mut binds = Vec::new();
+    if key_columns.len() == 1 {
+        match dialect {
+            Dialect::Sqlite => {
+                let ph = std::iter::repeat("?")
+                    .take(keys.len())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                sql.push_str(&format!(
+                    " WHERE {} IN ({ph})",
+                    dialect.quote_ident(&key_columns[0])?
+                ));
+                for k in keys {
+                    binds.push(k.first().cloned().unwrap_or(TargetValue::Null));
+                }
+            }
+            Dialect::Postgres => {
+                sql.push_str(&format!(
+                    " WHERE {} = ANY($1)",
+                    dialect.quote_ident(&key_columns[0])?
+                ));
+                // encoded later as array bind
+                binds.push(TargetValue::String("__pg_array__".into()));
+                for k in keys {
+                    binds.push(k.first().cloned().unwrap_or(TargetValue::Null));
+                }
+            }
+        }
+    } else {
+        let mut ors = Vec::new();
+        let mut n = 1usize;
+        for key in keys {
+            let mut ands = Vec::new();
+            for (i, col) in key_columns.iter().enumerate() {
+                ands.push(format!(
+                    "{} = {}",
+                    dialect.quote_ident(col)?,
+                    dialect.placeholder(n)
+                ));
+                n += 1;
+                binds.push(key.get(i).cloned().unwrap_or(TargetValue::Null));
+            }
+            ors.push(format!("({})", ands.join(" AND ")));
+        }
+        sql.push_str(" WHERE ");
+        sql.push_str(&ors.join(" OR "));
+    }
+    Ok((sql, binds))
+}
+
+async fn fetch_stream(
+    pool: &TargetPool,
+    compiled: CompiledSelect,
+) -> Result<BoxStream<'static, Result<Vec<TargetValue>, TargetError>>, TargetError> {
+    assert_read_select(&compiled.sql)?;
+    match pool {
+        TargetPool::Sqlite(p) => {
+            let pool = p.clone();
+            let sql = compiled.sql.clone();
+            let cols = compiled.columns.clone();
+            let stream = async_stream_sqlite(pool, sql, cols);
+            Ok(stream)
+        }
+        TargetPool::Postgres(p) => {
+            let pool = p.clone();
+            let sql = compiled.sql.clone();
+            let cols = compiled.columns.clone();
+            Ok(async_stream_pg(pool, sql, cols))
+        }
+    }
+}
+
+fn async_stream_sqlite(
+    pool: sqlx::SqlitePool,
+    sql: String,
+    cols: Vec<String>,
+) -> BoxStream<'static, Result<Vec<TargetValue>, TargetError>> {
+    stream::once(async move {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&pool)
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode_sqlite_row(&row, &cols)?);
+        }
+        Ok::<_, TargetError>(out)
+    })
+    .map(|res| match res {
+        Ok(rows) => stream::iter(rows.into_iter().map(Ok)).left_stream(),
+        Err(e) => stream::once(async move { Err(e) }).right_stream(),
+    })
+    .flatten()
+    .boxed()
+}
+
+fn async_stream_pg(
+    pool: sqlx::PgPool,
+    sql: String,
+    cols: Vec<String>,
+) -> BoxStream<'static, Result<Vec<TargetValue>, TargetError>> {
+    stream::once(async move {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&pool)
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(decode_pg_row(&row, &cols)?);
+        }
+        Ok::<_, TargetError>(out)
+    })
+    .map(|res| match res {
+        Ok(rows) => stream::iter(rows.into_iter().map(Ok)).left_stream(),
+        Err(e) => stream::once(async move { Err(e) }).right_stream(),
+    })
+    .flatten()
+    .boxed()
+}
+
+async fn fetch_all(
+    pool: &TargetPool,
+    sql: &str,
+    columns: &[String],
+    binds: &[TargetValue],
+) -> Result<Vec<Vec<TargetValue>>, TargetError> {
+    match pool {
+        TargetPool::Sqlite(p) => {
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()));
+            for b in binds {
+                q = bind_sqlite(q, b);
+            }
+            let rows = q
+                .fetch_all(p)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+            rows.iter().map(|r| decode_sqlite_row(r, columns)).collect()
+        }
+        TargetPool::Postgres(p) => {
+            if binds.first() == Some(&TargetValue::String("__pg_array__".into())) {
+                let ints: Vec<i64> = binds[1..]
+                    .iter()
+                    .filter_map(|v| match v {
+                        TargetValue::Int(n) => Some(*n),
+                        _ => None,
+                    })
+                    .collect();
+                let rows = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                    .bind(&ints)
+                    .fetch_all(p)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+                return rows.iter().map(|r| decode_pg_row(r, columns)).collect();
+            }
+            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()));
+            for b in binds {
+                q = bind_pg(q, b);
+            }
+            let rows = q
+                .fetch_all(p)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+            rows.iter().map(|r| decode_pg_row(r, columns)).collect()
+        }
+    }
+}
+
+fn bind_sqlite<'q>(
+    q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
+    v: &TargetValue,
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
+    match v {
+        TargetValue::Null => q.bind(Option::<i64>::None),
+        TargetValue::Bool(x) => q.bind(*x),
+        TargetValue::Int(x) => q.bind(*x),
+        TargetValue::Float(x) => q.bind(*x),
+        TargetValue::Decimal(x) => q.bind(x.to_string()),
+        TargetValue::String(x) => q.bind(x.clone()),
+        TargetValue::Date(x) => q.bind(x.to_string()),
+        TargetValue::Timestamp(x) => q.bind(x.to_string()),
+        TargetValue::Timestamptz(x) => q.bind(x.to_rfc3339()),
+        TargetValue::Uuid(x) => q.bind(x.to_string()),
+    }
+}
+
+fn bind_pg<'q>(
+    q: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    v: &TargetValue,
+) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
+    match v {
+        TargetValue::Null => q.bind(Option::<i64>::None),
+        TargetValue::Bool(x) => q.bind(*x),
+        TargetValue::Int(x) => q.bind(*x),
+        TargetValue::Float(x) => q.bind(*x),
+        TargetValue::Decimal(x) => q.bind(*x),
+        TargetValue::String(x) => q.bind(x.clone()),
+        TargetValue::Date(x) => q.bind(*x),
+        TargetValue::Timestamp(x) => q.bind(*x),
+        TargetValue::Timestamptz(x) => q.bind(*x),
+        TargetValue::Uuid(x) => q.bind(*x),
+    }
+}
+
+pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<String>, TargetError> {
+    match pool {
+        TargetPool::Sqlite(p) => {
+            let rows =
+                sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+                    .fetch_all(p)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+            Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
+        }
+        TargetPool::Postgres(p) => {
+            let rows = sqlx::query(
+                "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' ORDER BY 1",
+            )
+            .fetch_all(p)
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?;
+            Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
+        }
+    }
+}

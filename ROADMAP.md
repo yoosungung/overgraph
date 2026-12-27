@@ -54,12 +54,12 @@
 
 성공: 매핑된 view가 물리 SELECT로 펼쳐지고, SQLite와 Postgres 양쪽 공통 테스트에서 읽기 전용 강제·DW 타입 디코딩·스트리밍 스캔·청킹 수화가 통과한다.
 
-- [ ] `SqlitePool`/`PgPool` 분리 추상(`sqlx::AnyPool` 금지) 및 DB 세션 읽기 전용 강제(`PRAGMA query_only=ON`, `default_transaction_read_only = on`)
-- [ ] 공통 `Value` 타입과 DW 타입 디코더(`chrono`/`uuid`/`rust_decimal`: `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, `UUID`)
-- [ ] `view → SELECT` 컴파일(identity, join, `UNION ALL`, SQLite `main` 스키마 처리)
-- [ ] 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·청킹/복합키 수화 경로 분리
-- [ ] 쓰기 SQL·자유 물리 SQL 입력 거절
-- [ ] SQLite + Postgres 공통 통합 테스트 하네스
+- [x] `SqlitePool`/`PgPool` 분리 추상(`sqlx::AnyPool` 금지) 및 DB 세션 읽기 전용 강제(`PRAGMA query_only=ON`, `default_transaction_read_only = on`)
+- [x] 공통 `Value` 타입과 DW 타입 디코더(`chrono`/`uuid`/`rust_decimal`: `NUMERIC`, `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, `UUID`)
+- [x] `view → SELECT` 컴파일(identity, join, `UNION ALL`, SQLite `main` 스키마 처리)
+- [x] 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·청킹/복합키 수화 경로 분리
+- [x] 쓰기 SQL·자유 물리 SQL 입력 거절
+- [x] SQLite + Postgres 공통 통합 테스트 하네스
 
 ### M3 — CSC 세대 빌드 (`crates/index/`, `crates/indexer/`)
 

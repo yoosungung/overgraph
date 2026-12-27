@@ -7,7 +7,13 @@
 - 내부 의존: `overgraph-mapping`.
 - `sqlx::AnyPool`을 쓰지 않고 `SqlitePool`과 `PgPool`을 분리 구현한다.
 - 인덱서와 엔진이 같은 크레이트를 쓰되, 무제한 스트리밍 스캔과 상한 있는 수화 조회 경로를 분리한다.
-- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M2 첫 코드 도입 시 추가한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-target
+OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-target
+```
 
 ## 예정 모듈
 

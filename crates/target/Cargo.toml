@@ -1,0 +1,31 @@
+[package]
+name = "overgraph-target"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+overgraph-mapping = { path = "../mapping" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures = "0.3"
+rust_decimal = "1"
+serde_json.workspace = true
+sqlparser.workspace = true
+sqlx = { version = "=0.9.1", default-features = false, features = [
+  "runtime-tokio",
+  "sqlite",
+  "postgres",
+  "chrono",
+  "uuid",
+  "rust_decimal",
+] }
+thiserror.workspace = true
+tokio.workspace = true
+uuid = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+overgraph-mapping = { path = "../mapping" }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
