@@ -23,11 +23,9 @@ OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres carg
 | `src/dialect.rs` | `Dialect`(`Sqlite`, `Postgres`): `quote_ident`, `qualify_table`, placeholder(`?`/`$n`), 청킹 조건 생성 |
 | `src/guard.rs` | `sqlparser` 기반 단일 읽기 `SELECT` AST 검사(쓰기/DDL/다중 문장 거절) |
 | `src/compile.rs` | `view → SELECT` 컴파일(identity, join Steiner 가지치기, `UNION ALL`, 정적 필터 pushdown) |
-| `src/pool.rs` | `enum TargetPool { Sqlite(SqlitePool), Postgres(PgPool) }`, `TargetRegistry` |
-| `src/sqlite.rs` | `SqlitePool` 연결(`read_only(true)`, `PRAGMA query_only=ON`) 및 행 디코더 |
-| `src/postgres.rs` | `PgPool` 연결(`default_transaction_read_only = on`, `statement_timeout`) 및 행 디코더 |
-| `src/query.rs` | `stream_view_columns`, `hydrate_by_keys`, `select_start_keys` 실행 경로 |
-| `src/introspect.rs` | `/api/databases`용 물리 테이블/컬럼 목록 조회 |
+| `src/pool.rs` | `enum TargetPool { Sqlite(SqlitePool), Postgres(PgPool) }`, 읽기 전용 연결·풀 상한·`statement_timeout` |
+| `src/decode.rs` | SQLite/Postgres 행 디코더 |
+| `src/query.rs` | `stream_view_columns`, `hydrate_by_keys`, `select_start_keys`, `introspect_tables`, `introspect_table_columns` |
 
 ## 공통 값 타입 (`TargetValue`)
 

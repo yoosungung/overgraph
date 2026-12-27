@@ -23,12 +23,19 @@ impl TargetPool {
     }
 
     pub async fn connect_sqlite_readonly(path: impl AsRef<Path>) -> Result<Self, TargetError> {
+        Self::connect_sqlite_readonly_with(path, 4).await
+    }
+
+    pub async fn connect_sqlite_readonly_with(
+        path: impl AsRef<Path>,
+        max_connections: u32,
+    ) -> Result<Self, TargetError> {
         let opts = SqliteConnectOptions::new()
             .filename(path.as_ref())
             .read_only(true)
             .pragma("query_only", "ON");
         let pool = SqlitePoolOptions::new()
-            .max_connections(4)
+            .max_connections(max_connections.max(1))
             .connect_with(opts)
             .await
             .map_err(|e| TargetError::Internal(e.to_string()))?;
@@ -36,19 +43,31 @@ impl TargetPool {
     }
 
     pub async fn connect_postgres_readonly(url: &str) -> Result<Self, TargetError> {
+        Self::connect_postgres_readonly_with(url, 4, 30_000).await
+    }
+
+    pub async fn connect_postgres_readonly_with(
+        url: &str,
+        max_connections: u32,
+        timeout_ms: u64,
+    ) -> Result<Self, TargetError> {
         let opts: PgConnectOptions = url
             .parse()
-            .map_err(|e| TargetError::Internal(format!("postgres url: {e}")))?;
+            .map_err(|_| TargetError::Internal("invalid postgres url".into()))?;
+        let timeout = format!("{timeout_ms}ms");
         let pool = PgPoolOptions::new()
-            .max_connections(4)
-            .after_connect(|conn, _| {
+            .max_connections(max_connections.max(1))
+            .after_connect(move |conn, _| {
+                let timeout = timeout.clone();
                 Box::pin(async move {
                     sqlx::query("SET default_transaction_read_only = on")
                         .execute(&mut *conn)
                         .await?;
-                    sqlx::query("SET statement_timeout = '30s'")
-                        .execute(&mut *conn)
-                        .await?;
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "SET statement_timeout = '{timeout}'"
+                    )))
+                    .execute(&mut *conn)
+                    .await?;
                     Ok(())
                 })
             })

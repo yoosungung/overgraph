@@ -1,0 +1,35 @@
+[package]
+name = "overgraph-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+overgraph-engine = { path = "../engine" }
+overgraph-index = { path = "../index" }
+overgraph-mapping = { path = "../mapping" }
+overgraph-target = { path = "../target" }
+async-trait = "0.1"
+axum = "0.8"
+boltr = "=0.3.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rust_decimal = "1"
+serde = { workspace = true }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "signal", "time"] }
+toml = "0.8"
+uuid = "1"
+
+[dev-dependencies]
+overgraph-indexer = { path = "../indexer" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde_json.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[[bin]]
+name = "overgraph-server"
+path = "src/main.rs"

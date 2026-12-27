@@ -12,5 +12,8 @@ pub use dialect::Dialect;
 pub use error::TargetError;
 pub use guard::assert_read_select;
 pub use pool::TargetPool;
-pub use query::{hydrate_by_keys, introspect_tables, select_start_keys, stream_view_columns};
+pub use query::{
+    hydrate_by_keys, introspect_table_columns, introspect_tables, select_start_keys,
+    stream_view_columns, ColumnInfo,
+};
 pub use value::TargetValue;

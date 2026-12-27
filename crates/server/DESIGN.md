@@ -5,8 +5,16 @@ Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API
 ## 역할 및 의존성
 
 - 내부 의존: `overgraph-mapping`, `overgraph-target`, `overgraph-index`, `overgraph-engine`.
-- 임베디드 SQLite 카탈로그 DB를 rw 모드로 소유하고, 멀티 타깃 `TargetRegistry`와 `GenerationStore`를 공유한다.
-- 아직 코드가 없으므로 빌드/실행/테스트 명령(`## Commands`)은 M6 첫 코드 도입 시 추가한다.
+- 임베디드 SQLite 카탈로그 DB를 rw 모드로 소유하고, 멀티 타깃 타깃 풀과 세대 인덱스를 공유한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-server
+OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-server --test pg_smoke
+cargo run -p overgraph-server -- --help
+cargo run -p overgraph-server -- --config crates/server/examples/config.example.toml
+```
 
 ## 예정 모듈
 

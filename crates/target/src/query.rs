@@ -322,6 +322,13 @@ fn bind_pg<'q>(
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct ColumnInfo {
+    pub name: String,
+    pub data_type: String,
+    pub nullable: bool,
+}
+
 pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<String>, TargetError> {
     match pool {
         TargetPool::Sqlite(p) => {
@@ -342,4 +349,68 @@ pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<String>, TargetE
             Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
         }
     }
+}
+
+pub async fn introspect_table_columns(
+    pool: &TargetPool,
+    table: &str,
+) -> Result<Vec<ColumnInfo>, TargetError> {
+    let (schema, name) = split_table(table);
+    match pool {
+        TargetPool::Sqlite(p) => {
+            assert_ident(name)?;
+            let sql = format!("PRAGMA table_info({})", quote_sqlite(name));
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .fetch_all(p)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+            Ok(rows
+                .iter()
+                .map(|r| ColumnInfo {
+                    name: r.get::<String, _>("name"),
+                    data_type: r.get::<String, _>("type"),
+                    nullable: r.get::<i64, _>("notnull") == 0,
+                })
+                .collect())
+        }
+        TargetPool::Postgres(p) => {
+            let schema = schema.unwrap_or("public");
+            assert_ident(schema)?;
+            assert_ident(name)?;
+            let rows = sqlx::query(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
+            )
+            .bind(schema)
+            .bind(name)
+            .fetch_all(p)
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?;
+            Ok(rows
+                .iter()
+                .map(|r| ColumnInfo {
+                    name: r.get::<String, _>("column_name"),
+                    data_type: r.get::<String, _>("data_type"),
+                    nullable: r.get::<String, _>("is_nullable") == "YES",
+                })
+                .collect())
+        }
+    }
+}
+
+fn split_table(table: &str) -> (Option<&str>, &str) {
+    match table.split_once('.') {
+        Some((schema, name)) => (Some(schema), name),
+        None => (None, table),
+    }
+}
+
+fn assert_ident(name: &str) -> Result<(), TargetError> {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(TargetError::validation("invalid table identifier"));
+    }
+    Ok(())
+}
+
+fn quote_sqlite(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
 }

@@ -4,4 +4,14 @@ RDB(DW/마트)를 원본으로 두고, 매핑된 테이블을 그래프로 읽�
 
 물리 스키마는 `table → view → ontology`로 연결합니다. 멀티홉은 타깃 DB 밖의 희소 압축 인덱스로 수행하고, 속성만 타깃에서 읽습니다. 인덱스는 ETL 이후 빌드합니다. 질의는 Bolt로 받습니다.
 
-계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 계획은 [ROADMAP.md](ROADMAP.md)를 보세요. 아직 기획 단계라 실행 바이너리는 없습니다.
+계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 계획은 [ROADMAP.md](ROADMAP.md), 실행 방법은 각 crate `DESIGN.md`의 `## Commands`를 보세요.
+
+## Quickstart
+
+```bash
+cargo test --workspace
+cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dw --target-sqlite dw.db
+OVERGRAPH_DW_URL=dw.db cargo run -p overgraph-server -- --config crates/server/examples/config.example.toml
+```
+
+Bolt는 `127.0.0.1:7687`, HTTP 관리는 `127.0.0.1:8080`(`/api/meta`, `/api/databases`)입니다. 타깃 DSN은 설정 파일의 `url_env` 환경 변수로만 넣습니다.

@@ -94,12 +94,12 @@
 
 성공: 공식 Neo4j 드라이버가 `bolt://` 및 `neo4j://`로 읽기 Cypher(`execute_query`/`execute_read` 포함)를 보내고 게시 세대로 답을 받으며, HTTP `/api/meta`로 매핑을 갱신해도 다음 빌드 전까지 진행 중/게시 세대 질의가 흔들리지 않는다.
 
-- [ ] `boltr 0.3.1`(`boltr::server` + `BoltBackend`) 기반 Bolt 5.1–5.4 리스너(4.4 제외, no-auth `LOGON` 수락, `ROUTE`, `database` → `target` 라우팅)
-- [ ] 단일 문장 auto-commit 읽기 + 단일 문장 읽기 트랜잭션(`BEGIN` → `RUN` → `PULL` → `COMMIT`), 쓰기/2번째 문장 거절
-- [ ] `boltr::server` 상태 머신(`PULL {n}` 청킹, `DISCARD`, `FAILED` → `RESET`) 연동 및 DW 타입 PackStream 변환
-- [ ] HTTP `/api/meta`(CRUD + 트랜잭션 연결 검증) 및 `/api/databases`
-- [ ] 행 상한·타임아웃·타깃 RDB 보호(`statement_timeout`, 커넥션 풀 상한)
-- [ ] Postgres 타깃 공식 Neo4j 드라이버 스모크
+- [x] `boltr 0.3.1`(`boltr::server` + `BoltBackend`) 기반 Bolt 5.1–5.4 리스너(4.4 제외, no-auth `LOGON` 수락, `ROUTE`, `database` → `target` 라우팅)
+- [x] 단일 문장 auto-commit 읽기 + 단일 문장 읽기 트랜잭션(`BEGIN` → `RUN` → `PULL` → `COMMIT`), 쓰기/2번째 문장 거절
+- [x] `boltr::server` 상태 머신(`PULL {n}` 청킹, `DISCARD`, `FAILED` → `RESET`) 연동 및 DW 타입 PackStream 변환
+- [x] HTTP `/api/meta`(CRUD + 트랜잭션 연결 검증) 및 `/api/databases`
+- [x] 행 상한·타임아웃·타깃 RDB 보호(`statement_timeout`, 커넥션 풀 상한)
+- [x] Postgres 타깃 공식 Neo4j 드라이버 스모크
 
 ## 미결정
 
