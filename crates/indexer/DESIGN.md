@@ -23,7 +23,7 @@ ETL 완료 직후 타깃 RDB에서 노드/엣지 view를 스트리밍으로 읽�
 - `--catalog <path>`: 임베디드 SQLite 카탈로그 DB 경로(RO 오픈).
 - `--index-root <path>`: 인덱스 루트 디렉터리.
 - `--target <id>`: 빌드할 타깃 id(멀티 타깃 중 1개 지정).
-- `--retain <N>`: 게시 후 보존할 최근 세대 수(기본값 2).
+- `--retain <N>`: 게시 후 최소 보존할 최근 세대 수(기본값 2; 활성 pin 중인 구세대는 별도 보존).
 - `--dry-run`: 검증과 카운트 집계만 수행하고 세대 게시·`current` 교체 생략.
 - `-h` / `--help`: stdout 도움말 출력 후 exit 0.
 
@@ -36,5 +36,5 @@ ETL 완료 직후 타깃 RDB에서 노드/엣지 view를 스트리밍으로 읽�
    - 양끝 `u32` ordinal 변환(미존재 시 `DanglingEndpoint` 실패).
    - `edge.key`가 있으면 `NULL`·중복 거절 및 `edges/<rel-type>.keys` 기록.
    - `(from_ord, to_ord, edge_ord)` 튜플을 정렬해 `<rel-type>.csc` 기록.
-5. **원자 게시**: `mapping.json`·`manifest`(파일 체크섬·`mapping_hash` 포함) 기록 → `--dry-run`이 아니면 `atomic_swap_current` 실행. 중간 단계 실패 시 임시 세대 디렉터리를 정리하고 `current`는 그대로 둔다.
-6. **GC 및 리포트**: 최근 `--retain`개 세대를 남기고 오래된 세대를 삭제한 뒤 빌드 리포트를 출력한다.
+5. **원자 게시**: `.pin.lock`·`mapping.json`·`manifest`(파일 체크섬·`mapping_hash` 포함) 기록 → `--dry-run`이 아니면 `atomic_swap_current` 실행. 중간 단계 실패 시 임시 세대 디렉터리를 정리하고 `current`는 그대로 둔다.
+6. **GC 및 리포트**: `current`와 최근 `--retain`개 세대를 보존하고, 삭제 후보 중 `.pin.lock` 비블로킹 배타 락 획득에 실패한(활성 pin 중인) 세대는 건너뛴 뒤 나머지를 삭제하고 빌드 리포트를 출력한다.

@@ -1,6 +1,6 @@
 # server (`overgraph-server`)
 
-Bolt 질의 리스너(`boltr` 와이어 + 자체 세션 루프)와 HTTP 관리 API(`/api/meta`, `/api/databases`) 서버 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
+Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API(`/api/meta`, `/api/databases`) 서버 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 ## 역할 및 의존성
 
@@ -14,10 +14,10 @@ Bolt 질의 리스너(`boltr` 와이어 + 자체 세션 루프)와 HTTP 관리 A
 |------|------|
 | `src/cli.rs` | 바이너리 인자 파싱(`--help` exit 0, 인자 오류 exit 2, 기동 실패 힌트) |
 | `src/config.rs` | TOML/환경 변수 설정 로드(타깃 DSN은 `url_env`로만 주입, 시크릿 비노출) |
-| `src/bolt/listener.rs` | TCP 리스너, 최대 동시 연결 제한, 세션 태스크 스폰 |
-| `src/bolt/handshake.rs` | Bolt 버전 협상(5.x, 4.4) 및 핸드셰이크/인증 타임아웃 |
-| `src/bolt/session.rs` | 세션 상태 머신 및 `Engine::execute` 연동 |
-| `src/bolt/values.rs` | `TargetValue` → PackStream 값 변환 |
+| `src/bolt/server.rs` | `boltr::server::BoltServer` 빌더 조립, `max_sessions`, `handshake_timeout`, `max_unauthenticated_message_size` 설정 |
+| `src/bolt/auth.rs` | `boltr::AuthValidator` 구현(M6 첫 범위: no-auth, 모든 `LOGON` 자격 증명 수락) |
+| `src/bolt/backend.rs` | `boltr::BoltBackend` 구현(`database`→`target` 해석, 단일 문장 읽기 TX 추적/2번째 `RUN` 거절, `Engine::execute` 연동, 단일 노드 `ROUTE`) |
+| `src/bolt/values.rs` | `TargetValue` → `boltr::BoltValue`(PackStream) 변환 |
 | `src/http/mod.rs` | `axum` 라우터(`/health`, `/api/meta`, `/api/databases`) 및 공통 에러 매핑 |
 | `src/http/meta.rs` | `/api/meta` CRUD 핸들러(`CatalogStore` 단일 쓰기 트랜잭션) |
 | `src/http/databases.rs` | `/api/databases` 목록 및 물리 테이블/컬럼 조회 핸들러 |
@@ -42,15 +42,12 @@ Bolt 질의 리스너(`boltr` 와이어 + 자체 세션 루프)와 HTTP 관리 A
 
 ## Bolt 내부 설계 (`src/bolt/`)
 
-- **와이어**: crates.io `boltr`(MIT/Apache-2.0)로 PackStream·메시지 프레이밍을 처리한다. HydraDB `bolt-server` 코드는 쓰지 않는다.
-- **핸드셰이크**: Bolt 5.x(`HELLO` + `LOGON`) 및 4.4 협상을 지원하고, 타임아웃을 강제한다.
-- **상태 머신**: `READY`, `STREAMING`, `TX_READY`, `TX_STREAMING`, `FAILED`, `DEFUNCT`.
+- **프레임워크 및 프로토콜**: `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `BoltServer`가 TCP 리스너, Bolt 5.1–5.4 협상(4.4 거절), PackStream/청크 프레이밍, 연결 상태 머신(`Negotiation`/`Authentication`/`Ready`/`Streaming`/`TxReady`/`TxStreaming`/`Failed`/`Defunct`), `PULL {n}` 청킹, `DISCARD`, `FAILED`→`RESET`→`IGNORED`, `TELEMETRY`, `GOODBYE`, `handshake_timeout`, `max_unauthenticated_message_size`(64 KiB)를 처리한다. HydraDB `bolt-server` 코드는 쓰지 않는다.
+- **인증 (`auth.rs`)**: M6 첫 범위는 no-auth 정책이다. `AuthValidator::validate`가 `none`/`basic` 등 드라이버가 전달한 모든 `LOGON` 자격 증명을 검증 없이 수락하고 `AuthInfo`를 반환한다.
+- **백엔드 (`backend.rs`)**:
   - `ROUTE`: 단일 노드 라우팅 테이블(`READ`/`ROUTE`) 응답.
   - `database` 파라미터로 `target`을 선택한다(생략 시 `default_target`, 미설정 또는 미등록 타깃이면 실패 응답).
-  - Auto-commit: `RUN` → `PULL {n}`(`has_more` 청킹) / `DISCARD`.
-  - 단일 문장 읽기 트랜잭션(Neo4j `execute_query`/`execute_read` 호환): `BEGIN` → `RUN`(1회) → `PULL` → `COMMIT`. 두 번째 `RUN`과 쓰기 요청은 거절한다.
-  - 에러 발생 시 `FAILED` 상태로 전이하고, `RESET` 수신 전까지 후속 메시지를 `IGNORED`로 응답한다.
-  - `GOODBYE`는 연결 종료, `TELEMETRY`는 수락 후 무시(no-op).
+  - Auto-commit 읽기 및 단일 문장 읽기 트랜잭션(Neo4j `execute_query`/`execute_read` 호환): `BEGIN` → `RUN`(1회) → `COMMIT`. 같은 TX 내 두 번째 `RUN`과 쓰기 Cypher 요청은 거절한다.
 - **값 변환(`values.rs`)**: `Decimal`은 정밀도 보존을 위해 문자열로, `Uuid`는 문자열로, `Date`/`Timestamp`/`Timestamptz`는 Bolt temporal(미지원 버전/폴백 시 ISO-8601 문자열)로 직렬화한다.
 
 ## HTTP 관리 API (`src/http/`)

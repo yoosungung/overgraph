@@ -7,11 +7,11 @@
 1. **원본은 타깃 RDB.** 노드·엣지·속성의 정본은 DW/마트 등 타깃 RDB의 기존 테이블이다. Overgraph는 그래프를 따로 적재하지 않고, 타깃에 **읽기 SELECT만** 한다. INSERT/UPDATE/DELETE/DDL과 RDB 안 `CREATE VIEW`는 하지 않는다. DB 세션 레벨에서도 읽기 전용을 강제한다(SQLite `read_only`/`PRAGMA query_only=ON`, Postgres `default_transaction_read_only = on`). 매핑은 타깃 RDB 밖 **임베디드 SQLite 카탈로그 DB**에 두고, 인덱스·세대 정보는 타깃 RDB 밖 디렉터리에 둔다.
 2. **매핑 계층은 `table → view → ontology`.** `table`은 물리 카탈로그다. `view`는 그레인이 고정된 논리 행집합이다. 단일 물리 테이블도 identity view를 거친다. `ontology`의 노드·엣지는 view 하나에 연결된다. cube·metric 모델은 쓰지 않는다. 물리 식별자와 논리 이름은 분리한다. 매핑 등록·수정은 임베디드 카탈로그 DB 대상 **HTTP `/api/meta`**로 수행하며, 스키마와 전체 연결 검증을 통과할 때만 반영한다(실패 시 변경하지 않음).
 3. **view 그레인.** 노드 view는 행 하나가 정점 하나이고, 안정된 키가 있으며, 키가 NULL이 아니고 유일해야 한다. 노드 속성 보강은 `many_to_one` 또는 `one_to_one` join만 허용한다. `one_to_many` 연결은 노드 view에 넣지 않고 엣지로 둔다. `joins`가 1개 이상이면 `relationship`이 필수이며, 조인 그래프는 단일 연결 컴포넌트여야 한다(`CROSS JOIN` 폴백 금지). `union`은 `UNION ALL`이다. 정적 선언 외에 **인덱서 빌드 시 노드 키 NOT NULL·유일성(중복 거절)을 런타임 검증**한다. 엣지 view는 행 하나가 관계 하나이고, 양끝 노드 키가 있어야 한다.
-4. **인덱스는 가속기.** 희소 압축 인덱스(CSC)는 멀티홉 탐색용이다. 인덱스와 세대 매니페스트·매핑 스냅샷·`current` 포인터는 타깃 RDB **밖** 파일에 둔다. 디스크에는 정방향(직사각행렬 `N_from × N_to`)과 멀티엣지용 `edge_ordinal`을 저장하고, 역방향은 로드 시 `OnceLock`으로 메모리 전치한다. 세대는 불변이며, 세대 안에 빌드 시점 **매핑 해시와 `mapping.json` 스냅샷**을 묶어 낮 중 `/api/meta` 변경이 게시 세대 질의에 영향을 주지 않게 격리한다. 게시는 세대 파일을 쓴 뒤 `current`를 로컬 FS 원자 교체(`tmp → fsync → rename → dir fsync`)한다. 질의는 고정된 한 세대를 본다.
+4. **인덱스는 가속기.** 희소 압축 인덱스(CSC)는 멀티홉 탐색용이다. 인덱스와 세대 매니페스트·매핑 스냅샷·`current` 포인터는 타깃 RDB **밖** 파일에 둔다. 디스크에는 정방향(직사각행렬 `N_from × N_to`)과 멀티엣지용 `edge_ordinal`을 저장하고, 역방향은 로드 시 `OnceLock`으로 메모리 전치한다. 세대는 불변이며, 세대 안에 빌드 시점 **매핑 해시와 `mapping.json` 스냅샷**을 묶어 낮 중 `/api/meta` 변경이 게시 세대 질의에 영향을 주지 않게 격리한다. 게시는 세대 파일을 쓴 뒤 `current`를 로컬 FS 원자 교체(`tmp → fsync → rename → dir fsync`)한다. 질의는 고정된 한 세대를 본다. GC는 `current`와 최근 N세대뿐 아니라 현재 pin 중인 세대도 보존한다.
 5. **낮 시간 읽기 고정.** DW/마트는 야간 ETL로 적재하고 낮에는 데이터가 바뀌지 않는다고 가정한다. 인덱스 빌드는 ETL의 마지막 단계이거나 그 직후다. 낮에 ETL이 돌면 같은 ETL 안에서 인덱스를 다시 빌드한다. 새 세대가 게시되기 전에는 이전 세대로 질의를 계속한다. WAL overlay는 두지 않는다. 권장 운영은 테이블 교체 후 인덱서 실행이며, ETL 중 구세대 수화에서 타깃 행이 누락된 경우 해당 결과 행을 제외하고 경고 로그·메트릭을 남긴다.
 6. **질의는 읽기 Cypher.** 입력은 읽기 OpenCypher다. `CREATE`/`MERGE`/`SET`/`DELETE`와 타깃 쓰기는 거절한다. 파서는 좁은 읽기 EBNF에 대한 **순수 Rust 수작업 재귀 하강 파서**로 작성한다. 파서가 거절한 구문은 느린 계획으로 우회하지 않는다. `*1..n` 가변 길이는 상한이 필수이며, 시맨틱은 **도달 가능 고유 정점 집합(reachability)**이다. 탐색은 인덱스를 쓰고, 속성 수화는 같은 세대가 가리키는 view SELECT로 타깃에서 읽는다. 공개 **질의** 표면은 **Bolt**다. 질의용 HTTP·MCP는 이 계약의 첫 표면이 아니며, HTTP는 `/api/meta`·`/api/databases` 관리 전용이다.
-7. **재료의 쓰임.** Cypher 부분집합·CSC·세대 게시·Bolt 세션의 **설계**는 `references/hydradb/`를, `table`/`view` 매핑·view 컴파일·카탈로그 API의 **설계**는 `references/sql-mcp/`를 본다. HydraDB 코드는 Elastic License 2.0이므로 **참고만** 하고 소스·크레이트·매직 문자열을 복사·링크하지 않는다. 구현은 다시 작성한다. Bolt 와이어는 허용 라이선스 크레이트 **`boltr` (MIT/Apache-2.0)**를 사용하고, 세션 루프는 자체 작성한다. SlateDB, 객체 저장소 그래프 원본, `pg_hydradb`의 인접 복사 테이블, 쓰기 경로, 분산 리스는 Overgraph의 원본이 아니다.
-8. **구현 언어는 Rust.** 타깃 클라이언트는 **sqlx**다. 테스트 타깃은 SQLite, DW 타깃은 Postgres다. `sqlx::AnyPool`은 쓰지 않고 `SqlitePool`/`PgPool`을 분리 추상한다. 매핑·인덱스 빌드·질의 수화가 같은 타깃 추상을 쓰되, 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·상한·타임아웃 수화 경로를 분리한다.
+7. **재료의 쓰임.** Cypher 부분집합·CSC·세대 게시·Bolt 세션의 **설계**는 `references/hydradb/`를, `table`/`view` 매핑·view 컴파일·카탈로그 API의 **설계**는 `references/sql-mcp/`를 본다. HydraDB 코드는 Elastic License 2.0이므로 **참고만** 하고 소스·크레이트·매직 문자열을 복사·링크하지 않는다. 구현은 다시 작성한다. Bolt 프로토콜·세션 계층은 허용 라이선스 크레이트 **`boltr 0.3.1` (MIT/Apache-2.0)**의 서버 프레임워크(`boltr::server`)를 사용하고, 백엔드(`BoltBackend`·단일 문장 읽기 TX 제약)를 자체 작성한다. SlateDB, 객체 저장소 그래프 원본, `pg_hydradb`의 인접 복사 테이블, 쓰기 경로, 분산 리스는 Overgraph의 원본이 아니다.
+8. **구현 언어는 Rust(MSRV 1.94+, `sqlx 0.9.1`·`boltr 0.3.1` 기준)다.** 타깃 클라이언트는 **sqlx**다. 테스트 타깃은 SQLite, DW 타깃은 Postgres다. `sqlx::AnyPool`은 쓰지 않고 `SqlitePool`/`PgPool`을 분리 추상한다. 매핑·인덱스 빌드·질의 수화가 같은 타깃 추상을 쓰되, 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·상한·타임아웃 수화 경로를 분리한다.
 
 정적 필터(`scope_filter`, `default_filter`)는 **`table` 문서에만** 두고 물리 컬럼 이름을 쓴다(`view` 별도 필터 없음). 필터는 신뢰된 SQL 조각이며 새 DSL을 두지 않는다. 공용 CSC와 충돌하는 역할별 행 필터(`permission_filters`, `role`)는 첫 범위에 두지 않는다. 등록 저장 시에는 스키마와 전체 연결 그래프를 검증하고, 질의 직전에는 Cypher가 가리키는 라벨·관계·속성이 고정 세대의 `mapping.json`에 있는지 검사한다. 실패하면 거절한다.
 
@@ -26,7 +26,7 @@ Cargo workspace 크레이트 경계는 단방향 의존을 유지한다.
 | 인덱스 포맷 | `crates/index/` (M3) | 세대 `manifest` · `mapping.json` · 양방향 key 테이블 · 직사각 CSC + `edge_ordinal` · 원자 교체 · `OnceLock` 역방향 전치 |
 | 인덱서 | `crates/indexer/` (M3) | ETL CLI. 카탈로그 RO 읽기 · 노드/엣지 view 스트리밍 SELECT · 검증 · CSC 세대 빌드·게시 · GC |
 | 엔진 | `crates/engine/` (M4) | 수작업 읽기 Cypher 파서 · 바인딩 · 세대 pin · 양방향/멀티홉 CSC 탐색 · 타깃 수화 |
-| 서버 | `crates/server/` (M6) | Bolt 질의 리스너(`boltr` 와이어 + 자체 세션 루프) · HTTP `/api/meta`·`/api/databases` · 임베디드 카탈로그 DB 소유 |
+| 서버 | `crates/server/` (M6) | Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`) · HTTP `/api/meta`·`/api/databases` · 임베디드 카탈로그 DB 소유 |
 | 타깃 DB | 외부 SQLite(test) · Postgres(DW) | `sqlx` SELECT only |
 | 인덱스 저장 | 타깃 밖 디렉터리 | 불변 세대 · 양방향 키↔ordinal · `mapping.json` · `current` |
 
@@ -83,7 +83,7 @@ Cargo workspace 크레이트 경계는 단방향 의존을 유지한다.
 
 파일 매직·필드 배치는 M3에서 Overgraph 이름으로 정한다. HydraDB 매직 문자열을 그대로 쓰지 않는다. 디스크의 `<rel-type>.csc`는 정방향(`from → to`)만 저장하며, 역방향(`to → from`)은 엔진 로드 시 `OnceLock`으로 메모리 전치한다.
 
-빌드 입력은 노드 view의 키, 엣지 view의 양끝 키, (`edge.key`가 있으면) 엣지 키다. 속성 컬럼은 인덱스에 넣지 않는다. 노드 키를 먼저 적재해 `key → u32` 사전을 만든 뒤 엣지를 스트리밍 변환한다. **빌드 검증 실패 조건**: 노드 키 NULL/중복, `edge.key` NULL/중복, 양끝이 노드 키에 없음(끊긴 끝점). 하나라도 걸리면 그 세대 빌드를 실패로 두고 `current`를 바꾸지 않는다. 게시는 `tmp` 기록 → `fsync` → `rename` → 부모 디렉터리 `fsync` 순으로 원자 교체하며, 최근 N세대를 보존해 GC한다.
+빌드 입력은 노드 view의 키, 엣지 view의 양끝 키, (`edge.key`가 있으면) 엣지 키다. 속성 컬럼은 인덱스에 넣지 않는다. 노드 키를 먼저 적재해 `key → u32` 사전을 만든 뒤 엣지를 스트리밍 변환한다. **빌드 검증 실패 조건**: 노드 키 NULL/중복, `edge.key` NULL/중복, 양끝이 노드 키에 없음(끊긴 끝점). 하나라도 걸리면 그 세대 빌드를 실패로 두고 `current`를 바꾸지 않는다. 게시는 `tmp` 기록 → `fsync` → `rename` → 부모 디렉터리 `fsync` 순으로 원자 교체하며, `current`·최근 N세대와 현재 pin 중인 세대를 보존해 GC한다.
 
 ## 5. 질의 실행 형태
 
@@ -105,10 +105,11 @@ read Cypher
 속성 조건은 인덱스 탐색 후 수화 필터이거나, 단일 변수 `AND` 조건으로 시작 정점을 view SELECT로 먼저 고른 뒤 ordinal로 바꾼다. 중간 frontier 확장 상한과 수화 키 상한을 강제한다. 수화 SQL은 방언별로 청킹(`IN` / Postgres `= ANY(...)` / 복합 키 `VALUES`)하며, 타깃에 물리 자유 SQL을 호출자가 넣는 경로는 없다.
 
 **Bolt 프로파일 (`crates/server/`):**
-- 와이어 코덱은 `boltr` (MIT/Apache-2.0), 핸드셰이크·세션 상태 머신은 자체 작성.
-- Bolt 5.x(`HELLO` + `LOGON`) 및 4.4 지원.
+- Bolt 프로토콜·핸드셰이크·세션 상태 머신은 `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `boltr::server`를 사용하고, Overgraph는 `BoltBackend`와 단일 문장 읽기 TX 제약을 구현한다.
+- Bolt 5.1–5.4(`HELLO` + `LOGON`)만 지원하고 Bolt 4.4는 제외한다.
+- 인증(첫 범위): no-auth 정책으로 드라이버가 보낸 `LOGON` 자격 증명을 검증 없이 수락한다(핸드셰이크·인증 타임아웃 및 비인증 메시지 크기 상한은 유지).
 - Bolt `database` 파라미터로 `target`을 선택한다(생략 시 설정된 `default_target`, 미설정이면 거절).
 - `bolt://` 직접 연결 + 단일 노드 `ROUTE` 응답.
 - 단일 문장 auto-commit 읽기 및 **단일 문장 읽기 트랜잭션(`BEGIN` → `RUN` → `PULL` → `COMMIT`, Neo4j `execute_query`/`execute_read` 호환)** 수용(두 번째 문장·쓰기 거절).
-- `PULL {n}` 청킹, `DISCARD`, 에러 시 `FAILED` → `RESET` 전까지 후속 `IGNORED` 상태 머신 구현.
+- `PULL {n}` 청킹, `DISCARD`, 에러 시 `FAILED` → `RESET` 전까지 후속 `IGNORED` 처리는 `boltr::server` 상태 머신을 사용한다.
 - DW 타입(`NUMERIC`/`DECIMAL`, `DATE`, `TIMESTAMP`/`TIMESTAMPTZ`, `UUID`) PackStream 변환 규칙을 M6에서 고정한다.
