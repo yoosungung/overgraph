@@ -15,6 +15,7 @@ cargo run -p overgraph-indexer -- --help
 cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dw --target-sqlite dw.db
 cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dart --target-postgres "$OVERGRAPH_DART_URL"
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-indexer --test pg_build
+OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 ```
 
 ## 예정 모듈
@@ -35,6 +36,7 @@ OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres carg
 - `--target-sqlite <path>`: SQLite 타깃 파일. `--target-postgres`와 배타.
 - `--target-postgres <url>`: Postgres 타깃 DSN. `--target-sqlite`와 배타.
 - `--retain <N>`: 게시 후 최소 보존할 최근 세대 수(기본값 2; 활성 pin 중인 구세대는 별도 보존).
+- `--timeout-ms <N>`: Postgres `statement_timeout`. 기본값 0은 제한 없음(대용량 dart view 빌드용).
 - `--dry-run`: 검증과 카운트 집계만 수행하고 세대 게시·`current` 교체 생략.
 - `-h` / `--help`: stdout 도움말 출력 후 exit 0.
 

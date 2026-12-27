@@ -1,0 +1,3142 @@
+[
+  {
+    "kind": "table",
+    "name": "organization_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "organization_v",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "org_kind",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "address",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "established",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "stock_code",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "jurir_no",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "bizr_no",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "induty_code",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "acc_mt",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "person_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "person_v",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "name",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "officer_of_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "officer_of_v",
+    "columns": [
+      {
+        "name": "person_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "org_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "position",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "registered",
+        "type": "boolean",
+        "nullable": true
+      },
+      {
+        "name": "source",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "person_ext_id",
+      "org_ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "filing_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "filing_v",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "form",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "filed_at",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "stake_event_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "stake_event_v",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "name",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "kind",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "event_date",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "amount",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "rcept_no",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "holds_stake_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "holds_stake_v",
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "org_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "as_of",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "contract_ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "holder_role",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "canonical_source",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "holder_ext_id",
+      "org_ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "person_holds_stake_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "person_holds_stake_v",
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "org_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "as_of",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "reason",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "contract_ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "holder_role",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "canonical_source",
+        "type": "text",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "holder_ext_id",
+      "org_ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "org_participates_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "org_participates_v",
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "event_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "role",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "ratio_change",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "holder_ext_id",
+      "event_ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "person_participates_v",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "person_participates_v",
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "event_ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "role",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "ratio",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "ratio_change",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "holder_ext_id",
+      "event_ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_bs_summary",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_bs_summary",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "currency",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "settle_dt",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "current_assets",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "noncurrent_assets",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "total_assets",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "current_liabilities",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "noncurrent_liabilities",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "total_liabilities",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "issued_capital",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "retained_earnings",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "total_equity",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "cash_and_equivalents",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "ppe",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "inventories",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "equity_owners_of_parent",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_is_summary",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_is_summary",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "currency",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "settle_dt",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "revenue",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "operating_income",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "profit_before_tax",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "net_income",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "cost_of_sales",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "gross_profit",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "sga",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "income_tax",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "comprehensive_income",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "basic_eps",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "net_income_owners_of_parent",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "finance_costs",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_cf_summary",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_cf_summary",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "currency",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "settle_dt",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "operating_cf",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "investing_cf",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "financing_cf",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "cash_begin",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "cash_end",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "capex",
+        "type": "double precision",
+        "nullable": true
+      },
+      {
+        "name": "dividends_paid",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_bs_line",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_bs_line",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "account_id",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "account_nm",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "amount",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_is_line",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_is_line",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "account_id",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "account_nm",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "amount",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "table",
+    "name": "fs_cf_line",
+    "target": "dart",
+    "db": "postgres",
+    "schema": "dart",
+    "table": "fs_cf_line",
+    "columns": [
+      {
+        "name": "ext_id",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "corp_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "bsns_year",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "reprt_code",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "fs_div",
+        "type": "text",
+        "nullable": false
+      },
+      {
+        "name": "account_id",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "account_nm",
+        "type": "text",
+        "nullable": true
+      },
+      {
+        "name": "amount",
+        "type": "double precision",
+        "nullable": true
+      }
+    ],
+    "pk": [
+      "ext_id"
+    ],
+    "fk": [],
+    "scope_filter": null,
+    "default_filter": null
+  },
+  {
+    "kind": "view",
+    "name": "organization",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "organization_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "name",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "name"
+          }
+        ]
+      },
+      {
+        "name": "org_kind",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "org_kind"
+          }
+        ]
+      },
+      {
+        "name": "address",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "address"
+          }
+        ]
+      },
+      {
+        "name": "established",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "established"
+          }
+        ]
+      },
+      {
+        "name": "stock_code",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "stock_code"
+          }
+        ]
+      },
+      {
+        "name": "jurir_no",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "jurir_no"
+          }
+        ]
+      },
+      {
+        "name": "bizr_no",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "bizr_no"
+          }
+        ]
+      },
+      {
+        "name": "induty_code",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "induty_code"
+          }
+        ]
+      },
+      {
+        "name": "acc_mt",
+        "mappings": [
+          {
+            "source": "organization_v",
+            "column": "acc_mt"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "person",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "person_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "person_v",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "name",
+        "mappings": [
+          {
+            "source": "person_v",
+            "column": "name"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "officer_of",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "officer_of_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "person_ext_id",
+        "mappings": [
+          {
+            "source": "officer_of_v",
+            "column": "person_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "org_ext_id",
+        "mappings": [
+          {
+            "source": "officer_of_v",
+            "column": "org_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "position",
+        "mappings": [
+          {
+            "source": "officer_of_v",
+            "column": "position"
+          }
+        ]
+      },
+      {
+        "name": "registered",
+        "mappings": [
+          {
+            "source": "officer_of_v",
+            "column": "registered"
+          }
+        ]
+      },
+      {
+        "name": "source",
+        "mappings": [
+          {
+            "source": "officer_of_v",
+            "column": "source"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "filing",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "filing_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "form",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "form"
+          }
+        ]
+      },
+      {
+        "name": "filed_at",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "filed_at"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "corp_code"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "stake_event",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "stake_event_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "name",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "name"
+          }
+        ]
+      },
+      {
+        "name": "kind",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "kind"
+          }
+        ]
+      },
+      {
+        "name": "event_date",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "event_date"
+          }
+        ]
+      },
+      {
+        "name": "amount",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "amount"
+          }
+        ]
+      },
+      {
+        "name": "rcept_no",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "rcept_no"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "holds_stake",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "holds_stake_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "holder_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "org_ext_id",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "org_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "ratio",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "ratio"
+          }
+        ]
+      },
+      {
+        "name": "as_of",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "as_of"
+          }
+        ]
+      },
+      {
+        "name": "reason",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "reason"
+          }
+        ]
+      },
+      {
+        "name": "contract_ratio",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "contract_ratio"
+          }
+        ]
+      },
+      {
+        "name": "holder_role",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "holder_role"
+          }
+        ]
+      },
+      {
+        "name": "canonical_source",
+        "mappings": [
+          {
+            "source": "holds_stake_v",
+            "column": "canonical_source"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "person_holds_stake",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "person_holds_stake_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "holder_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "org_ext_id",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "org_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "ratio",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "ratio"
+          }
+        ]
+      },
+      {
+        "name": "as_of",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "as_of"
+          }
+        ]
+      },
+      {
+        "name": "reason",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "reason"
+          }
+        ]
+      },
+      {
+        "name": "contract_ratio",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "contract_ratio"
+          }
+        ]
+      },
+      {
+        "name": "holder_role",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "holder_role"
+          }
+        ]
+      },
+      {
+        "name": "canonical_source",
+        "mappings": [
+          {
+            "source": "person_holds_stake_v",
+            "column": "canonical_source"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "org_participates",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "org_participates_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "mappings": [
+          {
+            "source": "org_participates_v",
+            "column": "holder_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "event_ext_id",
+        "mappings": [
+          {
+            "source": "org_participates_v",
+            "column": "event_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "role",
+        "mappings": [
+          {
+            "source": "org_participates_v",
+            "column": "role"
+          }
+        ]
+      },
+      {
+        "name": "ratio",
+        "mappings": [
+          {
+            "source": "org_participates_v",
+            "column": "ratio"
+          }
+        ]
+      },
+      {
+        "name": "ratio_change",
+        "mappings": [
+          {
+            "source": "org_participates_v",
+            "column": "ratio_change"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "person_participates",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "person_participates_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "holder_ext_id",
+        "mappings": [
+          {
+            "source": "person_participates_v",
+            "column": "holder_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "event_ext_id",
+        "mappings": [
+          {
+            "source": "person_participates_v",
+            "column": "event_ext_id"
+          }
+        ]
+      },
+      {
+        "name": "role",
+        "mappings": [
+          {
+            "source": "person_participates_v",
+            "column": "role"
+          }
+        ]
+      },
+      {
+        "name": "ratio",
+        "mappings": [
+          {
+            "source": "person_participates_v",
+            "column": "ratio"
+          }
+        ]
+      },
+      {
+        "name": "ratio_change",
+        "mappings": [
+          {
+            "source": "person_participates_v",
+            "column": "ratio_change"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "balance_sheet",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_bs_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "currency",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "currency"
+          }
+        ]
+      },
+      {
+        "name": "settle_dt",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "settle_dt"
+          }
+        ]
+      },
+      {
+        "name": "current_assets",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "current_assets"
+          }
+        ]
+      },
+      {
+        "name": "noncurrent_assets",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "noncurrent_assets"
+          }
+        ]
+      },
+      {
+        "name": "total_assets",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "total_assets"
+          }
+        ]
+      },
+      {
+        "name": "current_liabilities",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "current_liabilities"
+          }
+        ]
+      },
+      {
+        "name": "noncurrent_liabilities",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "noncurrent_liabilities"
+          }
+        ]
+      },
+      {
+        "name": "total_liabilities",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "total_liabilities"
+          }
+        ]
+      },
+      {
+        "name": "issued_capital",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "issued_capital"
+          }
+        ]
+      },
+      {
+        "name": "retained_earnings",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "retained_earnings"
+          }
+        ]
+      },
+      {
+        "name": "total_equity",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "total_equity"
+          }
+        ]
+      },
+      {
+        "name": "cash_and_equivalents",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "cash_and_equivalents"
+          }
+        ]
+      },
+      {
+        "name": "ppe",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "ppe"
+          }
+        ]
+      },
+      {
+        "name": "inventories",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "inventories"
+          }
+        ]
+      },
+      {
+        "name": "equity_owners_of_parent",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "equity_owners_of_parent"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "income_statement",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_is_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "currency",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "currency"
+          }
+        ]
+      },
+      {
+        "name": "settle_dt",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "settle_dt"
+          }
+        ]
+      },
+      {
+        "name": "revenue",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "revenue"
+          }
+        ]
+      },
+      {
+        "name": "operating_income",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "operating_income"
+          }
+        ]
+      },
+      {
+        "name": "profit_before_tax",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "profit_before_tax"
+          }
+        ]
+      },
+      {
+        "name": "net_income",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "net_income"
+          }
+        ]
+      },
+      {
+        "name": "cost_of_sales",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "cost_of_sales"
+          }
+        ]
+      },
+      {
+        "name": "gross_profit",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "gross_profit"
+          }
+        ]
+      },
+      {
+        "name": "sga",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "sga"
+          }
+        ]
+      },
+      {
+        "name": "income_tax",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "income_tax"
+          }
+        ]
+      },
+      {
+        "name": "comprehensive_income",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "comprehensive_income"
+          }
+        ]
+      },
+      {
+        "name": "basic_eps",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "basic_eps"
+          }
+        ]
+      },
+      {
+        "name": "net_income_owners_of_parent",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "net_income_owners_of_parent"
+          }
+        ]
+      },
+      {
+        "name": "finance_costs",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "finance_costs"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "cash_flow",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_cf_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "currency",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "currency"
+          }
+        ]
+      },
+      {
+        "name": "settle_dt",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "settle_dt"
+          }
+        ]
+      },
+      {
+        "name": "operating_cf",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "operating_cf"
+          }
+        ]
+      },
+      {
+        "name": "investing_cf",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "investing_cf"
+          }
+        ]
+      },
+      {
+        "name": "financing_cf",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "financing_cf"
+          }
+        ]
+      },
+      {
+        "name": "cash_begin",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "cash_begin"
+          }
+        ]
+      },
+      {
+        "name": "cash_end",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "cash_end"
+          }
+        ]
+      },
+      {
+        "name": "capex",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "capex"
+          }
+        ]
+      },
+      {
+        "name": "dividends_paid",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "dividends_paid"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "balance_sheet_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_bs_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "account_id",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "account_id"
+          }
+        ]
+      },
+      {
+        "name": "account_nm",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "account_nm"
+          }
+        ]
+      },
+      {
+        "name": "amount",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "amount"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "income_statement_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_is_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "account_id",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "account_id"
+          }
+        ]
+      },
+      {
+        "name": "account_nm",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "account_nm"
+          }
+        ]
+      },
+      {
+        "name": "amount",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "amount"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "cash_flow_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_cf_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "account_id",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "account_id"
+          }
+        ]
+      },
+      {
+        "name": "account_nm",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "account_nm"
+          }
+        ]
+      },
+      {
+        "name": "amount",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "amount"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "filed_by",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "filing_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "ext_id"
+          }
+        ]
+      },
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "form",
+        "mappings": [
+          {
+            "source": "filing_v",
+            "column": "form"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "discloses",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "stake_event_v"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "rcept_no",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "rcept_no"
+          }
+        ]
+      },
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "stake_event_v",
+            "column": "ext_id"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "reports_balance_sheet",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_bs_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_bs_summary",
+            "column": "fs_div"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "reports_income_statement",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_is_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_is_summary",
+            "column": "fs_div"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "reports_cash_flow",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_cf_summary"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_cf_summary",
+            "column": "fs_div"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "has_bs_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_bs_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_bs_line",
+            "column": "ext_id"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "has_is_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_is_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_is_line",
+            "column": "ext_id"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "view",
+    "name": "has_cf_line",
+    "target": "dart",
+    "combine": "join",
+    "sources": [
+      {
+        "kind": "table",
+        "table": "fs_cf_line"
+      }
+    ],
+    "joins": [],
+    "columns": [
+      {
+        "name": "corp_code",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "corp_code"
+          }
+        ]
+      },
+      {
+        "name": "year",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "bsns_year"
+          }
+        ]
+      },
+      {
+        "name": "report_code",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "reprt_code"
+          }
+        ]
+      },
+      {
+        "name": "fs_div",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "fs_div"
+          }
+        ]
+      },
+      {
+        "name": "ext_id",
+        "mappings": [
+          {
+            "source": "fs_cf_line",
+            "column": "ext_id"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "Organization",
+    "target": "dart",
+    "view": "organization",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "name",
+      "org_kind",
+      "address",
+      "established",
+      "stock_code",
+      "jurir_no",
+      "bizr_no",
+      "induty_code",
+      "acc_mt"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "Person",
+    "target": "dart",
+    "view": "person",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "name"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "Filing",
+    "target": "dart",
+    "view": "filing",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "form",
+      "filed_at"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "CorporateEvent",
+    "target": "dart",
+    "view": "stake_event",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "name",
+      "kind",
+      "event_date",
+      "amount"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "BalanceSheet",
+    "target": "dart",
+    "view": "balance_sheet",
+    "key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "properties": [
+      "ext_id",
+      "currency",
+      "settle_dt",
+      "current_assets",
+      "noncurrent_assets",
+      "total_assets",
+      "current_liabilities",
+      "noncurrent_liabilities",
+      "total_liabilities",
+      "issued_capital",
+      "retained_earnings",
+      "total_equity",
+      "cash_and_equivalents",
+      "ppe",
+      "inventories",
+      "equity_owners_of_parent"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "IncomeStatement",
+    "target": "dart",
+    "view": "income_statement",
+    "key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "properties": [
+      "ext_id",
+      "currency",
+      "settle_dt",
+      "revenue",
+      "operating_income",
+      "profit_before_tax",
+      "net_income",
+      "cost_of_sales",
+      "gross_profit",
+      "sga",
+      "income_tax",
+      "comprehensive_income",
+      "basic_eps",
+      "net_income_owners_of_parent",
+      "finance_costs"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "CashFlow",
+    "target": "dart",
+    "view": "cash_flow",
+    "key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "properties": [
+      "ext_id",
+      "currency",
+      "settle_dt",
+      "operating_cf",
+      "investing_cf",
+      "financing_cf",
+      "cash_begin",
+      "cash_end",
+      "capex",
+      "dividends_paid"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "BalanceSheetLine",
+    "target": "dart",
+    "view": "balance_sheet_line",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "account_id",
+      "account_nm",
+      "amount"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "IncomeStatementLine",
+    "target": "dart",
+    "view": "income_statement_line",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "account_id",
+      "account_nm",
+      "amount"
+    ]
+  },
+  {
+    "kind": "node",
+    "name": "CashFlowLine",
+    "target": "dart",
+    "view": "cash_flow_line",
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "account_id",
+      "account_nm",
+      "amount"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "OFFICER_OF",
+    "target": "dart",
+    "view": "officer_of",
+    "from": "Person",
+    "to": "Organization",
+    "from_key": [
+      "person_ext_id"
+    ],
+    "to_key": [
+      "org_ext_id"
+    ],
+    "key": [
+      "person_ext_id",
+      "org_ext_id"
+    ],
+    "properties": [
+      "position",
+      "registered",
+      "source"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "FILED_BY",
+    "target": "dart",
+    "view": "filed_by",
+    "from": "Filing",
+    "to": "Organization",
+    "from_key": [
+      "ext_id"
+    ],
+    "to_key": [
+      "corp_code"
+    ],
+    "key": [
+      "ext_id"
+    ],
+    "properties": [
+      "form"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "DISCLOSES",
+    "target": "dart",
+    "view": "discloses",
+    "from": "Filing",
+    "to": "CorporateEvent",
+    "from_key": [
+      "rcept_no"
+    ],
+    "to_key": [
+      "ext_id"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "HOLDS_STAKE",
+    "target": "dart",
+    "view": "holds_stake",
+    "from": "Organization",
+    "to": "Organization",
+    "from_key": [
+      "holder_ext_id"
+    ],
+    "to_key": [
+      "org_ext_id"
+    ],
+    "key": [
+      "holder_ext_id",
+      "org_ext_id"
+    ],
+    "properties": [
+      "ratio",
+      "as_of",
+      "canonical_source",
+      "holder_role",
+      "reason",
+      "contract_ratio"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "PERSON_HOLDS_STAKE",
+    "target": "dart",
+    "view": "person_holds_stake",
+    "from": "Person",
+    "to": "Organization",
+    "from_key": [
+      "holder_ext_id"
+    ],
+    "to_key": [
+      "org_ext_id"
+    ],
+    "key": [
+      "holder_ext_id",
+      "org_ext_id"
+    ],
+    "properties": [
+      "ratio",
+      "as_of",
+      "canonical_source",
+      "holder_role",
+      "reason",
+      "contract_ratio"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "ORG_PARTICIPATES_IN",
+    "target": "dart",
+    "view": "org_participates",
+    "from": "Organization",
+    "to": "CorporateEvent",
+    "from_key": [
+      "holder_ext_id"
+    ],
+    "to_key": [
+      "event_ext_id"
+    ],
+    "key": [
+      "holder_ext_id",
+      "event_ext_id"
+    ],
+    "properties": [
+      "role",
+      "ratio",
+      "ratio_change"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "PERSON_PARTICIPATES_IN",
+    "target": "dart",
+    "view": "person_participates",
+    "from": "Person",
+    "to": "CorporateEvent",
+    "from_key": [
+      "holder_ext_id"
+    ],
+    "to_key": [
+      "event_ext_id"
+    ],
+    "key": [
+      "holder_ext_id",
+      "event_ext_id"
+    ],
+    "properties": [
+      "role",
+      "ratio",
+      "ratio_change"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "REPORTS_BALANCE_SHEET",
+    "target": "dart",
+    "view": "reports_balance_sheet",
+    "from": "Organization",
+    "to": "BalanceSheet",
+    "from_key": [
+      "corp_code"
+    ],
+    "to_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "REPORTS_INCOME_STATEMENT",
+    "target": "dart",
+    "view": "reports_income_statement",
+    "from": "Organization",
+    "to": "IncomeStatement",
+    "from_key": [
+      "corp_code"
+    ],
+    "to_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "REPORTS_CASH_FLOW",
+    "target": "dart",
+    "view": "reports_cash_flow",
+    "from": "Organization",
+    "to": "CashFlow",
+    "from_key": [
+      "corp_code"
+    ],
+    "to_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "HAS_BS_LINE",
+    "target": "dart",
+    "view": "has_bs_line",
+    "from": "BalanceSheet",
+    "to": "BalanceSheetLine",
+    "from_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "to_key": [
+      "ext_id"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "HAS_IS_LINE",
+    "target": "dart",
+    "view": "has_is_line",
+    "from": "IncomeStatement",
+    "to": "IncomeStatementLine",
+    "from_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "to_key": [
+      "ext_id"
+    ]
+  },
+  {
+    "kind": "edge",
+    "name": "HAS_CF_LINE",
+    "target": "dart",
+    "view": "has_cf_line",
+    "from": "CashFlow",
+    "to": "CashFlowLine",
+    "from_key": [
+      "corp_code",
+      "year",
+      "report_code",
+      "fs_div"
+    ],
+    "to_key": [
+      "ext_id"
+    ]
+  }
+]

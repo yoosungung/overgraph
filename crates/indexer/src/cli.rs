@@ -9,12 +9,13 @@ pub struct Cli {
     pub target_postgres: Option<String>,
     pub retain: usize,
     pub dry_run: bool,
+    pub timeout_ms: u64,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         println!(
-            "overgraph-indexer --catalog <path> --index-root <path> --target <id> (--target-sqlite <path> | --target-postgres <url>) [--retain N] [--dry-run]"
+            "overgraph-indexer --catalog <path> --index-root <path> --target <id> (--target-sqlite <path> | --target-postgres <url>) [--retain N] [--timeout-ms N] [--dry-run]"
         );
         std::process::exit(0);
     }
@@ -25,6 +26,7 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
     let mut target_postgres = None;
     let mut retain = 2usize;
     let mut dry_run = false;
+    let mut timeout_ms = 0u64;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -56,6 +58,14 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
                     .map_err(|_| IndexerError::Args("invalid --retain".into()))?;
                 i += 2;
             }
+            "--timeout-ms" => {
+                timeout_ms = args
+                    .get(i + 1)
+                    .ok_or_else(|| IndexerError::Args("--timeout-ms needs a value".into()))?
+                    .parse()
+                    .map_err(|_| IndexerError::Args("invalid --timeout-ms".into()))?;
+                i += 2;
+            }
             "--dry-run" => {
                 dry_run = true;
                 i += 1;
@@ -71,6 +81,7 @@ pub fn parse_args(args: &[String]) -> Result<Cli, IndexerError> {
         target_postgres,
         retain,
         dry_run,
+        timeout_ms,
     };
     match (&cli.target_sqlite, &cli.target_postgres) {
         (Some(_), None) | (None, Some(_)) => Ok(cli),

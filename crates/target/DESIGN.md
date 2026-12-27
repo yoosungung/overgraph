@@ -13,6 +13,7 @@
 ```bash
 cargo test -p overgraph-target
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-target
+cargo test -p overgraph-target --test introspect
 ```
 
 ## 예정 모듈
@@ -60,7 +61,7 @@ SQLite의 날짜/UUID/DECIMAL 텍스트 컬럼은 매핑의 `table.columns[].typ
 | `stream_view_columns` | `indexer` | 상한 없이 `sqlx::query(...).fetch(...)`로 `BoxStream<Result<Vec<TargetValue>>>` 반환 |
 | `hydrate_by_keys` | `engine` | 키 배열을 방언별 청킹해 조회. 단일 키는 SQLite `IN (?, ...)`(변수 수 상한 기준 분할) / Postgres `= ANY($1)`. Postgres 배열 타입은 키 `TargetValue`를 따른다: `Int` → `bigint[]`, `String` → `text[]`. 복합 키는 청크 `IN` 또는 `VALUES` 조인. `max_rows`·타임아웃 적용 |
 | `select_start_keys` | `engine` | 단일 변수 AND 푸시다운 조건을 바인드 파라미터로 적용해 시작 노드 키 목록 반환(`max_rows`·타임아웃 적용) |
-| `introspect` | `server` HTTP | SQLite `sqlite_master`/`PRAGMA table_info`, Postgres `information_schema` 조회 |
+| `introspect` | `server` HTTP | SQLite `sqlite_master` table/view, Postgres `pg_class` table/view/matview와 `pg_attribute` 컬럼 조회 |
 
 ## 테스트 전략
 

@@ -16,7 +16,9 @@ async fn main() -> ExitCode {
     };
     let pool = match (&cli.target_sqlite, &cli.target_postgres) {
         (Some(path), None) => TargetPool::connect_sqlite_readonly(path).await,
-        (None, Some(url)) => TargetPool::connect_postgres_readonly(url).await,
+        (None, Some(url)) => {
+            TargetPool::connect_postgres_readonly_with(url, 8, cli.timeout_ms).await
+        }
         _ => {
             eprintln!("exactly one of --target-sqlite or --target-postgres is required");
             return ExitCode::from(2);

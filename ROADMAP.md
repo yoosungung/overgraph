@@ -106,10 +106,11 @@
 성공: loom dart `puppy-postgres`를 타깃으로 인덱스를 빌드하고, 임원 1-hop Bolt 질의가 SQL과 같은 행을 반환한다. Cypher는 loom MCP Core IR이 스토어에 보내는 읽기 부분집합을 받는다.
 
 - [x] indexer CLI Postgres 타깃 (`--target-postgres` / `--config`)
-- [ ] 노드 단독 `MATCH` (관계 없는 엔티티 조회)
-- [ ] bind용 리스트·맵 파라미터 또는 `UNWIND $bindings`
-- [ ] 관계 인라인 속성 · `OPTIONAL MATCH` · `WITH` (loom MCP·dart CQ)
-- [ ] 속성 있는 엣지 key, PG view/materialized view를 table 문서로 등록
+- [x] 노드 단독 `MATCH` (관계 없는 엔티티 조회)
+- [x] bind용 리스트·맵 파라미터 또는 `UNWIND $bindings`
+- [x] 관계 인라인 속성 · `OPTIONAL MATCH` · `WITH` (loom MCP·dart CQ)
+- [x] 속성 있는 엣지 key, PG view/materialized view를 table 문서로 등록
+- [x] dart puppy-postgres E2E: 임원 1-hop Bolt = SQL, 매핑 `crates/server/examples/dart/`
 
 ### M8 — loom Hydra 대체
 

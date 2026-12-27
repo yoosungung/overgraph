@@ -1,0 +1,15 @@
+catalog_path = "catalog.db"
+index_root = "index"
+bolt_listen = "127.0.0.1:7687"
+http_listen = "127.0.0.1:8080"
+default_target = "dart"
+max_rows = 10000
+max_frontier = 10000
+max_hydrate_keys = 10000
+timeout_ms = 120000
+pool_max = 8
+
+[[targets]]
+id = "dart"
+engine = "postgres"
+url_env = "OVERGRAPH_DART_URL"

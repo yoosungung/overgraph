@@ -39,6 +39,12 @@ pub fn target_to_bolt(value: &TargetValue) -> BoltValue {
             tz_offset_seconds: 0,
         }),
         TargetValue::Uuid(v) => BoltValue::String(v.to_string()),
+        TargetValue::List(items) => BoltValue::List(items.iter().map(target_to_bolt).collect()),
+        TargetValue::Map(map) => BoltValue::Dict(
+            map.iter()
+                .map(|(k, v)| (k.clone(), target_to_bolt(v)))
+                .collect(),
+        ),
     }
 }
 
@@ -80,6 +86,20 @@ pub fn bolt_to_target(value: &BoltValue) -> Result<TargetValue, String> {
                 .single()
                 .ok_or_else(|| "invalid datetime".to_string())?;
             TargetValue::Timestamptz(dt)
+        }
+        BoltValue::List(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(bolt_to_target(item)?);
+            }
+            TargetValue::List(out)
+        }
+        BoltValue::Dict(map) => {
+            let mut out = std::collections::HashMap::new();
+            for (k, v) in map {
+                out.insert(k.clone(), bolt_to_target(v)?);
+            }
+            TargetValue::Map(out)
         }
         other => {
             return Err(format!("unsupported parameter type {other:?}"));

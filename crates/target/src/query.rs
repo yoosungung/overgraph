@@ -346,6 +346,7 @@ fn bind_sqlite<'q>(
         TargetValue::Timestamp(x) => q.bind(x.to_string()),
         TargetValue::Timestamptz(x) => q.bind(x.to_rfc3339()),
         TargetValue::Uuid(x) => q.bind(x.to_string()),
+        TargetValue::List(_) | TargetValue::Map(_) => q.bind(Option::<i64>::None),
     }
 }
 
@@ -364,6 +365,7 @@ fn bind_pg<'q>(
         TargetValue::Timestamp(x) => q.bind(*x),
         TargetValue::Timestamptz(x) => q.bind(*x),
         TargetValue::Uuid(x) => q.bind(*x),
+        TargetValue::List(_) | TargetValue::Map(_) => q.bind(Option::<i64>::None),
     }
 }
 
@@ -377,16 +379,21 @@ pub struct ColumnInfo {
 pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<String>, TargetError> {
     match pool {
         TargetPool::Sqlite(p) => {
-            let rows =
-                sqlx::query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-                    .fetch_all(p)
-                    .await
-                    .map_err(|e| TargetError::Query(e.to_string()))?;
+            let rows = sqlx::query(
+                "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name",
+            )
+            .fetch_all(p)
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?;
             Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
         }
         TargetPool::Postgres(p) => {
             let rows = sqlx::query(
-                "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' ORDER BY 1",
+                "SELECT n.nspname || '.' || c.relname
+                 FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE c.relkind IN ('r', 'p', 'v', 'm')
+                 ORDER BY 1",
             )
             .fetch_all(p)
             .await
@@ -423,7 +430,15 @@ pub async fn introspect_table_columns(
             assert_ident(schema)?;
             assert_ident(name)?;
             let rows = sqlx::query(
-                "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
+                "SELECT a.attname AS column_name,
+                        pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                        CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable
+                 FROM pg_attribute a
+                 JOIN pg_class c ON c.oid = a.attrelid
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = $1 AND c.relname = $2
+                   AND a.attnum > 0 AND NOT a.attisdropped
+                 ORDER BY a.attnum",
             )
             .bind(schema)
             .bind(name)

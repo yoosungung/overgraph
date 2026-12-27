@@ -24,6 +24,7 @@ impl From<TargetValue> for Cell {
             TargetValue::Float(n) => Cell::Float(n),
             TargetValue::Decimal(n) => Cell::String(n.to_string()),
             TargetValue::String(s) => Cell::String(s),
+            TargetValue::List(_) | TargetValue::Map(_) => Cell::Null,
             other => Cell::String(other.as_key_string().unwrap_or_default()),
         }
     }
@@ -65,7 +66,8 @@ pub fn project(
         .map(|r| match r {
             ReturnItem::Prop { alias, .. }
             | ReturnItem::Agg { alias, .. }
-            | ReturnItem::CountStar { alias } => alias.clone(),
+            | ReturnItem::CountStar { alias }
+            | ReturnItem::Name { alias, .. } => alias.clone(),
         })
         .collect();
     let has_agg = query
@@ -86,6 +88,15 @@ pub fn project(
                             .get(var)
                             .and_then(|m| m.get(prop))
                             .cloned()
+                            .unwrap_or(Cell::Null),
+                        ReturnItem::Name { name, .. } => row
+                            .vars
+                            .get(name)
+                            .and_then(|m| m.get(""))
+                            .cloned()
+                            .or_else(|| {
+                                row.vars.get(name).and_then(|m| m.values().next().cloned())
+                            })
                             .unwrap_or(Cell::Null),
                         _ => Cell::Null,
                     })
@@ -157,6 +168,14 @@ fn aggregate(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Cell>, EngineErro
                     .and_then(|r| r.vars.get(var))
                     .and_then(|m| m.get(prop))
                     .cloned()
+                    .unwrap_or(Cell::Null);
+                out.push(v);
+            }
+            ReturnItem::Name { name, .. } => {
+                let v = rows
+                    .first()
+                    .and_then(|r| r.vars.get(name))
+                    .and_then(|m| m.get("").cloned().or_else(|| m.values().next().cloned()))
                     .unwrap_or(Cell::Null);
                 out.push(v);
             }

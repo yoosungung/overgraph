@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use rust_decimal::Decimal;
 use uuid::Uuid;
@@ -14,6 +16,8 @@ pub enum TargetValue {
     Timestamp(NaiveDateTime),
     Timestamptz(DateTime<Utc>),
     Uuid(Uuid),
+    List(Vec<TargetValue>),
+    Map(HashMap<String, TargetValue>),
 }
 
 impl TargetValue {
@@ -29,6 +33,7 @@ impl TargetValue {
             Self::Timestamp(v) => Some(v.to_string()),
             Self::Timestamptz(v) => Some(v.to_rfc3339()),
             Self::Uuid(v) => Some(v.to_string()),
+            Self::List(_) | Self::Map(_) => None,
         }
     }
 }

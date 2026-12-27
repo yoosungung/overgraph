@@ -105,3 +105,14 @@ fn rejects_dangling_edge_view() {
     let err = validate_links(&docs).unwrap_err();
     assert!(matches!(err, MappingError::Validation(_)));
 }
+
+#[test]
+fn accepts_table_doc_for_view_or_matview_name() {
+    let mut docs = example_docs();
+    for d in &mut docs {
+        if d["kind"] == "table" && d["name"] == "customer" {
+            d["table"] = json!("customer_v");
+        }
+    }
+    validate_links(&docs).unwrap();
+}

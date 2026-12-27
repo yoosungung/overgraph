@@ -11,6 +11,7 @@ Bolt 비종속 읽기 Cypher 실행 라이브러리 내부 설계. 컴포넌트 
 
 ```bash
 cargo test -p overgraph-engine
+cargo test -p overgraph-engine --test m7
 ```
 
 ## 예정 모듈
@@ -31,10 +32,13 @@ cargo test -p overgraph-engine
 ## 파서 범위 (`parser/`)
 
 - 지원 문법:
-  - `MATCH`: 방향성 단일/체인 패턴(`->`, `<-`), 라벨·변수·인라인 속성 맵, 상한 필수 가변 길이(`*min..max`, `*..max`, `*k`, `*0..max`).
+  - `MATCH`: 노드 단독 패턴, 방향성 단일/체인 패턴(`->`, `<-`), 라벨·변수·노드/관계 인라인 속성 맵, 상한 필수 가변 길이(`*min..max`, `*..max`, `*k`, `*0..max`).
+  - `OPTIONAL MATCH`: 앞선 `MATCH` 행을 유지하고 실패한 패턴 변수는 null.
+  - `UNWIND $list AS alias`: 리스트·맵 파라미터를 행으로 펼친 뒤 `alias.field`로 바인드.
+  - `WITH`: `<var>.<prop>` 또는 이전 WITH 별칭 프로젝션, 선택 `WHERE`.
   - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `IN`, `IS [NOT] NULL`.
-  - `RETURN`: `<var>.<prop>` 프로젝션, 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`).
-  - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라 파라미터 `$name`.
+  - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`).
+  - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라·리스트·맵 파라미터 `$name`.
 - 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장.
 
 ## 바인딩 · 플래닝 · 실행

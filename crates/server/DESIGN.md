@@ -12,8 +12,10 @@ Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API
 ```bash
 cargo test -p overgraph-server
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-server --test pg_smoke
+OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 cargo run -p overgraph-server -- --help
 cargo run -p overgraph-server -- --config crates/server/examples/config.example.toml
+cargo run -p overgraph-server -- --config crates/server/examples/dart/config.toml
 ```
 
 ## 예정 모듈

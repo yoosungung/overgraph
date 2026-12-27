@@ -10,7 +10,7 @@ pub enum Dir {
 pub struct NodePat {
     pub var: Option<String>,
     pub label: Option<String>,
-    pub props: Vec<(String, Lit)>,
+    pub props: Vec<(String, Expr)>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +20,7 @@ pub struct RelPat {
     pub dir: Dir,
     pub min_hops: u32,
     pub max_hops: u32,
+    pub props: Vec<(String, Expr)>,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +94,30 @@ pub enum ReturnItem {
     CountStar {
         alias: String,
     },
+    Name {
+        name: String,
+        alias: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct MatchClause {
+    pub optional: bool,
+    pub pattern: Pattern,
+    pub where_clause: Option<Expr>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UnwindClause {
+    pub expr: Expr,
+    pub alias: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct WithClause {
+    pub distinct: bool,
+    pub items: Vec<ReturnItem>,
+    pub where_clause: Option<Expr>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -111,9 +136,12 @@ pub struct Pattern {
 
 #[derive(Debug, Clone)]
 pub struct Query {
+    pub unwind: Option<UnwindClause>,
+    pub matches: Vec<MatchClause>,
     pub hop: Hop,
     pub pattern: Pattern,
     pub where_clause: Option<Expr>,
+    pub with_clause: Option<WithClause>,
     pub distinct: bool,
     pub returns: Vec<ReturnItem>,
     pub order_by: Vec<(String, bool)>,
@@ -129,16 +157,73 @@ struct Parser<'a> {
 pub fn parse(input: &str) -> Result<Query, EngineError> {
     let mut p = Parser { s: input, i: 0 };
     p.skip();
-    p.keyword("MATCH")?;
-    let pattern = p.pattern()?;
-    let hop = Hop {
-        start: pattern.nodes[0].clone(),
-        rel: pattern.rels[0].clone(),
-        end: pattern.nodes[1].clone(),
+    let unwind = if p.try_keyword("UNWIND") {
+        let expr = p.expr()?;
+        p.keyword("AS")?;
+        let alias = p.ident()?;
+        Some(UnwindClause { expr, alias })
+    } else {
+        None
     };
     p.skip();
-    let where_clause = if p.try_keyword("WHERE") {
-        Some(p.expr()?)
+    let mut matches = Vec::new();
+    loop {
+        p.skip();
+        let optional = p.try_keyword("OPTIONAL");
+        if optional {
+            p.keyword("MATCH")?;
+        } else if !p.try_keyword("MATCH") {
+            break;
+        }
+        if optional && matches.is_empty() {
+            return Err(EngineError::Parse(
+                "OPTIONAL MATCH requires a preceding MATCH".into(),
+            ));
+        }
+        let pattern = p.pattern()?;
+        p.skip();
+        let clause_where = if p.try_keyword("WHERE") {
+            Some(p.expr()?)
+        } else {
+            None
+        };
+        matches.push(MatchClause {
+            optional,
+            pattern,
+            where_clause: clause_where,
+        });
+    }
+    if matches.is_empty() {
+        return Err(EngineError::Parse("expected MATCH".into()));
+    }
+    let pattern = matches[0].pattern.clone();
+    let hop = hop_from_pattern(&pattern);
+    let where_clause = matches[0].where_clause.clone();
+    p.skip();
+    let with_clause = if p.try_keyword("WITH") {
+        let distinct = p.try_keyword("DISTINCT");
+        if p.try_star() {
+            return Err(EngineError::Parse("WITH * is rejected".into()));
+        }
+        let mut items = vec![p.return_item_allow_name()?];
+        loop {
+            p.skip();
+            if !p.try_char(',') {
+                break;
+            }
+            items.push(p.return_item_allow_name()?);
+        }
+        p.skip();
+        let with_where = if p.try_keyword("WHERE") {
+            Some(p.expr()?)
+        } else {
+            None
+        };
+        Some(WithClause {
+            distinct,
+            items,
+            where_clause: with_where,
+        })
     } else {
         None
     };
@@ -148,13 +233,22 @@ pub fn parse(input: &str) -> Result<Query, EngineError> {
     if p.try_star() {
         return Err(EngineError::Parse("RETURN * is rejected".into()));
     }
-    let mut returns = vec![p.return_item()?];
+    let allow_name = with_clause.is_some();
+    let mut returns = vec![if allow_name {
+        p.return_item_allow_name()?
+    } else {
+        p.return_item()?
+    }];
     loop {
         p.skip();
         if !p.try_char(',') {
             break;
         }
-        returns.push(p.return_item()?);
+        returns.push(if allow_name {
+            p.return_item_allow_name()?
+        } else {
+            p.return_item()?
+        });
     }
     p.skip();
     let mut order_by = Vec::new();
@@ -206,15 +300,41 @@ pub fn parse(input: &str) -> Result<Query, EngineError> {
         return Err(EngineError::Parse(format!("unexpected input: {rest}")));
     }
     Ok(Query {
+        unwind,
+        matches,
         hop,
         pattern,
         where_clause,
+        with_clause,
         distinct,
         returns,
         order_by,
         skip,
         limit,
     })
+}
+
+fn hop_from_pattern(pattern: &Pattern) -> Hop {
+    if pattern.rels.is_empty() {
+        Hop {
+            start: pattern.nodes[0].clone(),
+            rel: RelPat {
+                var: None,
+                rel_type: String::new(),
+                dir: Dir::Out,
+                min_hops: 1,
+                max_hops: 1,
+                props: Vec::new(),
+            },
+            end: pattern.nodes[0].clone(),
+        }
+    } else {
+        Hop {
+            start: pattern.nodes[0].clone(),
+            rel: pattern.rels[0].clone(),
+            end: pattern.nodes[1].clone(),
+        }
+    }
 }
 
 impl<'a> Parser<'a> {
@@ -346,11 +466,6 @@ impl<'a> Parser<'a> {
             rels.push(RelPat { dir, ..rel });
             nodes.push(self.node()?);
         }
-        if rels.is_empty() {
-            return Err(EngineError::Parse(
-                "MATCH pattern requires a relationship".into(),
-            ));
-        }
         if rels.iter().any(|r| r.max_hops != 1 || r.min_hops != 1) && rels.len() > 1 {
             return Err(EngineError::Parse(
                 "variable-length segments cannot appear in a chain".into(),
@@ -386,7 +501,7 @@ impl<'a> Parser<'a> {
                 }
                 let k = self.ident()?;
                 self.char(':')?;
-                let v = self.lit()?;
+                let v = self.primary()?;
                 props.push((k, v));
                 self.skip();
                 if self.try_char(',') {
@@ -422,6 +537,26 @@ impl<'a> Parser<'a> {
         } else {
             (1, 1)
         };
+        self.skip();
+        let mut props = Vec::new();
+        if self.try_char('{') {
+            loop {
+                self.skip();
+                if self.try_char('}') {
+                    break;
+                }
+                let k = self.ident()?;
+                self.char(':')?;
+                let v = self.primary()?;
+                props.push((k, v));
+                self.skip();
+                if self.try_char(',') {
+                    continue;
+                }
+                self.char('}')?;
+                break;
+            }
+        }
         self.char(']')?;
         Ok(RelPat {
             var,
@@ -429,6 +564,7 @@ impl<'a> Parser<'a> {
             dir: Dir::Out,
             min_hops,
             max_hops,
+            props,
         })
     }
 
@@ -463,6 +599,20 @@ impl<'a> Parser<'a> {
         } else {
             Ok((first, first))
         }
+    }
+
+    fn return_item_allow_name(&mut self) -> Result<ReturnItem, EngineError> {
+        self.skip();
+        let save = self.i;
+        if let Ok(name) = self.ident() {
+            self.skip();
+            if self.peek_char() != Some('.') && self.peek_char() != Some('(') {
+                let alias = self.optional_alias(&name)?;
+                return Ok(ReturnItem::Name { name, alias });
+            }
+        }
+        self.i = save;
+        self.return_item()
     }
 
     fn return_item(&mut self) -> Result<ReturnItem, EngineError> {
