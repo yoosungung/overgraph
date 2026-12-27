@@ -1,0 +1,26 @@
+[package]
+name = "overgraph-indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+overgraph-index = { path = "../index" }
+overgraph-mapping = { path = "../mapping" }
+overgraph-target = { path = "../target" }
+futures = "0.3"
+libc = "0.2"
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "overgraph-indexer"
+path = "src/main.rs"

@@ -6,7 +6,12 @@
 
 - 내부 의존: `overgraph-mapping`, `overgraph-target`.
 - HydraDB 코드·매직 문자열을 복사하지 않고 Overgraph 고유 바이너리 포맷을 정의한다.
-- 아직 코드가 없으므로 빌드/테스트 명령(`## Commands`)은 M3 첫 코드 도입 시 추가한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-index
+```
 
 ## 예정 모듈
 

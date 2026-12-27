@@ -6,7 +6,14 @@ ETL 완료 직후 타깃 RDB에서 노드/엣지 view를 스트리밍으로 읽�
 
 - 내부 의존: `overgraph-mapping`, `overgraph-target`, `overgraph-index`.
 - 상시 서버나 공개 리스너가 없다. 카탈로그 DB는 읽기 전용으로만 연다.
-- 아직 코드가 없으므로 빌드/실행/테스트 명령(`## Commands`)은 M3 첫 코드 도입 시 추가한다.
+
+## Commands
+
+```bash
+cargo test -p overgraph-indexer
+cargo run -p overgraph-indexer -- --help
+cargo run -p overgraph-indexer -- --catalog catalog.db --index-root ./index --target dw --target-sqlite dw.db
+```
 
 ## 예정 모듈
 

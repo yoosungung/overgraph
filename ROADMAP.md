@@ -65,11 +65,11 @@
 
 성공: 예시 그래프(멀티엣지 포함)에서 `<index-root>/<target>/generations/<id>/` 세대 디렉터리(`manifest`, `mapping.json`, 양방향 `keys/`, `edges/`, `.csc`)와 `current`가 원자적으로 생기고, 노드/엣지 키 NULL·중복이나 끊긴 끝점이 있으면 `current`가 그대로다.
 
-- [ ] 양방향 `keys/<label>` (`canonical key ↔ dense u32 ordinal`, 복합 키 + 타입 태그)
-- [ ] 관계 타입별 직사각행렬 CSC(`N_from × N_to`) + `edge_ordinal` + `edges/<rel-type>.keys` 인코딩 및 로드 시 `OnceLock` 역방향 전치
-- [ ] 노드 키 선적재 → 엣지 스트리밍 변환, 빌드 검증(노드 키 NULL·중복, 엣지 키 NULL·중복, 끊긴 끝점)
-- [ ] `manifest`(매핑 해시 포함) + `mapping.json` 스냅샷 기록 후 `current` 로컬 FS 원자 교체(`tmp → fsync → rename → dir fsync`) 및 최근 N세대 및 활성 pin 세대 보존 GC
-- [ ] ETL에서 호출할 빌드 CLI(`--target <id>`, 카탈로그 RO 읽기; 코드가 생기면 `crates/indexer/DESIGN.md` `## Commands`)
+- [x] 양방향 `keys/<label>` (`canonical key ↔ dense u32 ordinal`, 복합 키 + 타입 태그)
+- [x] 관계 타입별 직사각행렬 CSC(`N_from × N_to`) + `edge_ordinal` + `edges/<rel-type>.keys` 인코딩 및 로드 시 `OnceLock` 역방향 전치
+- [x] 노드 키 선적재 → 엣지 스트리밍 변환, 빌드 검증(노드 키 NULL·중복, 엣지 키 NULL·중복, 끊긴 끝점)
+- [x] `manifest`(매핑 해시 포함) + `mapping.json` 스냅샷 기록 후 `current` 로컬 FS 원자 교체(`tmp → fsync → rename → dir fsync`) 및 최근 N세대 및 활성 pin 세대 보존 GC
+- [x] ETL에서 호출할 빌드 CLI(`--target <id>`, 카탈로그 RO 읽기; 코드가 생기면 `crates/indexer/DESIGN.md` `## Commands`)
 
 ### M4 — 1-hop 읽기 Cypher (`crates/engine/`)
 
