@@ -79,7 +79,11 @@ async fn node_only_match_filters_and_returns_properties() {
         )
         .await
         .unwrap();
-    assert_eq!(out.rows, vec![vec![Cell::String("ACTIVE".into())]], "{out:?}");
+    assert_eq!(
+        out.rows,
+        vec![vec![Cell::String("ACTIVE".into())]],
+        "{out:?}"
+    );
     let two = engine
         .execute(
             "dw",
@@ -88,7 +92,11 @@ async fn node_only_match_filters_and_returns_properties() {
         )
         .await
         .unwrap();
-    assert_eq!(two.rows, vec![vec![Cell::String("ACTIVE".into())]], "{two:?}");
+    assert_eq!(
+        two.rows,
+        vec![vec![Cell::String("ACTIVE".into())]],
+        "{two:?}"
+    );
 }
 
 #[tokio::test]
@@ -98,14 +106,8 @@ async fn unwind_bindings_match_nodes() {
     params.insert(
         "bindings".into(),
         TargetValue::List(vec![
-            TargetValue::Map(HashMap::from([(
-                "customer_id".into(),
-                TargetValue::Int(1),
-            )])),
-            TargetValue::Map(HashMap::from([(
-                "customer_id".into(),
-                TargetValue::Int(2),
-            )])),
+            TargetValue::Map(HashMap::from([("customer_id".into(), TargetValue::Int(1))])),
+            TargetValue::Map(HashMap::from([("customer_id".into(), TargetValue::Int(2))])),
         ]),
     );
     let out = engine
@@ -144,11 +146,7 @@ async fn optional_match_keeps_unmatched_rows() {
         )
         .await
         .unwrap();
-    assert_eq!(
-        miss.rows,
-        vec![vec![Cell::Int(2), Cell::Null]],
-        "{miss:?}"
-    );
+    assert_eq!(miss.rows, vec![vec![Cell::Int(2), Cell::Null]], "{miss:?}");
 }
 
 #[tokio::test]
@@ -177,5 +175,9 @@ async fn relationship_inline_properties_filter_edges() {
         )
         .await
         .unwrap();
-    assert_eq!(out.rows, vec![vec![Cell::String("12.50".into())]], "{out:?}");
+    assert_eq!(
+        out.rows,
+        vec![vec![Cell::String("12.50".into())]],
+        "{out:?}"
+    );
 }

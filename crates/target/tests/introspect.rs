@@ -7,10 +7,12 @@ async fn sqlite_introspect_includes_views() {
     let path = dir.path().join("dw.db");
     let url = format!("sqlite://{}?mode=rwc", path.display());
     let pool = SqlitePoolOptions::new().connect(&url).await.unwrap();
-    sqlx::query("CREATE TABLE customer (customer_id INTEGER PRIMARY KEY, status_code TEXT NOT NULL)")
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "CREATE TABLE customer (customer_id INTEGER PRIMARY KEY, status_code TEXT NOT NULL)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("CREATE VIEW customer_v AS SELECT customer_id, status_code FROM customer")
         .execute(&pool)
         .await
@@ -21,7 +23,9 @@ async fn sqlite_introspect_includes_views() {
     let tables = introspect_tables(&tpool).await.unwrap();
     assert!(tables.iter().any(|n| n == "customer"), "{tables:?}");
     assert!(tables.iter().any(|n| n == "customer_v"), "{tables:?}");
-    let cols = introspect_table_columns(&tpool, "customer_v").await.unwrap();
+    let cols = introspect_table_columns(&tpool, "customer_v")
+        .await
+        .unwrap();
     assert!(cols.iter().any(|c| c.name == "customer_id"), "{cols:?}");
 }
 

@@ -68,6 +68,9 @@ async fn builds_generation_from_postgres() {
     .await
     .unwrap();
     let pinned = pin_current(&index_root, "dw").unwrap();
-    assert_eq!(pinned.edges.get("BOUGHT").unwrap().forward.expand(0).len(), 2);
+    assert_eq!(
+        pinned.edges.get("BOUGHT").unwrap().forward.expand(0).len(),
+        2
+    );
     assert!(!report.generation_id.is_empty());
 }

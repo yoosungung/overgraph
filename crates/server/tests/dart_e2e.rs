@@ -87,8 +87,14 @@ async fn dart_puppy_officer_query_matches_sql() {
     assert_eq!(
         officers.rows,
         vec![
-            vec![Cell::String("김지태".into()), Cell::String("대표이사".into())],
-            vec![Cell::String("김창균".into()), Cell::String("대표이사".into())],
+            vec![
+                Cell::String("김지태".into()),
+                Cell::String("대표이사".into())
+            ],
+            vec![
+                Cell::String("김창균".into()),
+                Cell::String("대표이사".into())
+            ],
         ],
         "{officers:?}"
     );
@@ -188,7 +194,10 @@ async fn dart_puppy_officer_query_matches_sql() {
         .iter()
         .filter_map(|v| v["name"].as_str().map(str::to_string))
         .collect();
-    assert!(names.iter().any(|n| n == "dart.organization_v"), "{names:?}");
+    assert!(
+        names.iter().any(|n| n == "dart.organization_v"),
+        "{names:?}"
+    );
 
     let script = r#"
 from neo4j import GraphDatabase
@@ -240,4 +249,3 @@ with GraphDatabase.driver(uri, auth=("neo4j", "x")) as driver:
         ]
     );
 }
-

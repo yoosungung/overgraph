@@ -899,8 +899,16 @@ async fn apply_match(
 ) -> Result<Vec<Row>, EngineError> {
     let mut out = Vec::new();
     for input in inputs {
-        let produced =
-            match_pattern(pool, pinned, &input, &clause.pattern, params, limits, budget).await?;
+        let produced = match_pattern(
+            pool,
+            pinned,
+            &input,
+            &clause.pattern,
+            params,
+            limits,
+            budget,
+        )
+        .await?;
         if produced.is_empty() {
             if clause.optional {
                 out.push(null_extend(input, &clause.pattern));
@@ -939,7 +947,16 @@ async fn match_pattern(
     budget: &mut Budget,
 ) -> Result<Vec<Row>, EngineError> {
     if pattern.rels.is_empty() {
-        return match_node(pool, pinned, input, &pattern.nodes[0], params, limits, budget).await;
+        return match_node(
+            pool,
+            pinned,
+            input,
+            &pattern.nodes[0],
+            params,
+            limits,
+            budget,
+        )
+        .await;
     }
     if pattern.rels.len() != 1 || pattern.rels[0].min_hops != 1 || pattern.rels[0].max_hops != 1 {
         return Err(EngineError::Execute(
@@ -1076,7 +1093,13 @@ async fn match_hop(
                     }
                 }
                 let start_hyd = hydrate_node(
-                    pool, pinned, start_node, start_table, &start_keys, dst, budget,
+                    pool,
+                    pinned,
+                    start_node,
+                    start_table,
+                    &start_keys,
+                    dst,
+                    budget,
                 )
                 .await?;
                 let end_hyd =
@@ -1123,7 +1146,13 @@ async fn match_hop(
                     }
                 }
                 let start_hyd = hydrate_node(
-                    pool, pinned, start_node, start_table, &start_keys, ord, budget,
+                    pool,
+                    pinned,
+                    start_node,
+                    start_table,
+                    &start_keys,
+                    ord,
+                    budget,
                 )
                 .await?;
                 let end_hyd =
@@ -1246,7 +1275,10 @@ fn apply_with(
     if with.distinct {
         let mut seen = Vec::new();
         out.retain(|r| {
-            if seen.iter().any(|s: &Row| format!("{:?}", s.vars) == format!("{:?}", r.vars)) {
+            if seen
+                .iter()
+                .any(|s: &Row| format!("{:?}", s.vars) == format!("{:?}", r.vars))
+            {
                 false
             } else {
                 seen.push(r.clone());

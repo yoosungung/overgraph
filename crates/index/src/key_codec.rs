@@ -126,9 +126,9 @@ fn encode_component(v: &TargetValue, out: &mut Vec<u8>) -> Result<(), IndexError
             out.extend_from_slice(u.as_bytes());
             Ok(())
         }
-        TargetValue::List(_) | TargetValue::Map(_) => {
-            Err(IndexError::validation("list/map values cannot be used as keys"))
-        }
+        TargetValue::List(_) | TargetValue::Map(_) => Err(IndexError::validation(
+            "list/map values cannot be used as keys",
+        )),
     }
 }
 
