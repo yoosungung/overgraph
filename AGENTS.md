@@ -35,5 +35,5 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
  
 ## 3. Status
  
-현재 프로젝트는 기획 단계 (사용자와 요구사항 / 기술 스펙 / 일정 계획을 수립)
+기획 단계. 계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 마일스톤은 [ROADMAP.md](ROADMAP.md). 구현은 Rust. 타깃은 sqlx로 SQLite(test) 다음 Postgres(DW). 공개 질의는 Bolt. `references/`는 로컬 HydraDB 참고용이며 gitignore다. HydraDB 코드는 재사용하지 않는다. 매핑 패턴은 형제 저장소 sql-mcp의 `table`/`view`를 본다.
 
