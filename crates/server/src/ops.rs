@@ -15,7 +15,7 @@ const BUCKETS: &[f64] = &[
 pub struct OpsState {
     pub catalog: CatalogStore,
     pub pools: Arc<Vec<(String, TargetPool)>>,
-    pub index_root: std::path::PathBuf,
+    pub generations: GenerationStore,
     pub ready_targets: Arc<Vec<String>>,
     pub ready: Arc<AtomicBool>,
     pub shutting_down: Arc<AtomicBool>,
@@ -153,7 +153,6 @@ impl OpsState {
         if self.catalog.list_all().await.is_err() {
             return false;
         }
-        let store = GenerationStore::new(&self.index_root);
         let mut memory = 0u64;
         let mut age = 0u64;
         for id in self.ready_targets.iter() {
@@ -163,12 +162,14 @@ impl OpsState {
             if pool.ping().await.is_err() {
                 return false;
             }
-            match store.pin(id) {
-                Ok(pinned) => {
+            let store = self.generations.clone();
+            let target = id.clone();
+            match tokio::task::spawn_blocking(move || store.pin(&target)).await {
+                Ok(Ok(pinned)) => {
                     memory = memory.saturating_add(pinned.memory_bytes());
                     age = age.max(pinned.age_seconds());
                 }
-                Err(_) => return false,
+                _ => return false,
             }
         }
         self.metrics.set_index(memory, age);

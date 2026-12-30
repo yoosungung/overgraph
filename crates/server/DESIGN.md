@@ -86,11 +86,11 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 - 에러 응답 JSON은 `{ "code", "message" }`. HTTP 상태: `validation` 400, `unauthorized` 401, `not_found` 404, 내부 오류 500. 로그·에러 응답에는 DSN/비밀번호/토큰을 싣지 않는다.
 - **`/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. `sample_enabled` 기본 true. sample과 매핑 쓰기는 admin Bearer. 응답에 물리 SQL·DSN 없음.
 - **`/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`. 조회는 query 또는 admin 토큰.
-- **Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`. ops listen에는 kubelet·스크래퍼 Host를 위해 적용하지 않는다.
+- **Host allowlist**: HTTP 관리 리스너와 질의 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`. HTTP/1.1 `Host`와 HTTP/2 `:authority`를 모두 보고, 포트는 떼고 비교한다. ops listen에는 kubelet·스크래퍼 Host를 위해 적용하지 않는다.
 - **오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. introspect 실패는 일반 `internal error`다.
 - **인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
 - **advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소. Bolt listen이 루프백이 아니고 advertise가 없으면 `Config::load`가 실패한다.
-- **운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 뺀다. `/readyz`는 카탈로그와 default target(없으면 구성된 타깃) 풀·`current` 세대. 준비 상태는 기동 시 한 번, 이후 백그라운드에서 갱신한다. 종료 중이면 실패.
+- **운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 뺀다. `/readyz`는 카탈로그와 default target(없으면 구성된 타깃) 풀·`current` 세대. 준비 확인은 프로세스 수명 동안 `GenerationStore`를 재사용해 `current`가 같으면 세대 파일을 다시 읽지 않는다. 세대 pin은 blocking 풀에서 수행해 `/health`가 막히지 않게 한다. 준비 상태는 기동 시 한 번, 이후 백그라운드에서 갱신한다. 종료 중이면 실패.
 - **취소**: timeout은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인하고 주기적으로 yield한다. Postgres는 `statement_timeout`이 서버 측 상한이다. `boltr 0.3.1`는 `execute().await`가 끝난 뒤에야 다음 메시지를 읽으므로, 같은 연결의 실행 중 `RESET`과 연결 종료는 M10 성공 조건이 아니다.
 - **수명**: SIGTERM → `/readyz` 실패 → 신규 수락 중단 → 진행 질의 대기 상한 → 종료.
 - **관측**: `tracing`. 토큰·DSN·질의 텍스트·파라미터를 기본 필드에 넣지 않음. 느린 질의는 기간·target·generation만. `/metrics`는 Prometheus, 히스토그램 이름은 `_seconds`. `index_memory_bytes`·`generation_age_seconds`를 둔다.

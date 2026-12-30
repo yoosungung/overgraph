@@ -25,7 +25,7 @@ cargo test -p overgraph-server --test http
 | `src/dialect.rs` | `Dialect`(`Sqlite`, `Postgres`): `quote_ident`, `qualify_table`, placeholder(`?`/`$n`), 청킹 조건 생성 |
 | `src/guard.rs` | `sqlparser` 기반 단일 읽기 `SELECT` AST 검사(쓰기/DDL/다중 문장 거절) |
 | `src/compile.rs` | `view → SELECT` 컴파일(identity, join Steiner 가지치기, `UNION ALL`, 정적 필터 pushdown) |
-| `src/pool.rs` | `enum TargetPool { Sqlite(SqlitePool), Postgres(PgPool) }`, 읽기 전용 연결·풀 상한·`statement_timeout` |
+| `src/pool.rs` | `enum TargetPool { Sqlite(SqlitePool), Postgres(PgPool) }`, 읽기 전용 연결·풀 상한·`statement_timeout`. `timeout_ms` 0은 문장 제한 없음이고, 연결 획득 상한은 그때 30초다 |
 | `src/decode.rs` | SQLite/Postgres 행 디코더 |
 | `src/query.rs` | `stream_view_columns`, `hydrate_by_keys`, `select_start_keys`, `introspect_tables`, `introspect_table_columns` |
 

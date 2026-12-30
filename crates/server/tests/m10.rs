@@ -119,6 +119,33 @@ async fn ops_listen_moves_probes_off_admin_http() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn readyz_reuses_cached_generation_without_reloading_files() {
+    let world = support::start_world().await;
+    let client = reqwest::Client::new();
+    let base = format!("http://{}", world.server.http_addr);
+    let ready = client.get(format!("{base}/readyz")).send().await.unwrap();
+    assert_eq!(ready.status(), 200);
+
+    let current = std::fs::read_to_string(world.index_root.join("dw/current")).unwrap();
+    let mapping = world
+        .index_root
+        .join("dw/generations")
+        .join(current.trim())
+        .join("mapping.json");
+    std::fs::write(&mapping, b"not-json").unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+
+    let health = client.get(format!("{base}/health")).send().await.unwrap();
+    assert_eq!(health.status(), 200);
+    let ready = client.get(format!("{base}/readyz")).send().await.unwrap();
+    assert_eq!(
+        ready.status(),
+        200,
+        "readyz must reuse GenerationStore cache"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_fails_readyz_and_keeps_health() {
     let world = support::start_world().await;
     world.server.begin_shutdown();
@@ -191,6 +218,18 @@ async fn bolt_and_http_tls_with_official_driver() {
 
     let out = python_tls_query(world.server.bolt_addr);
     assert_eq!(out.trim(), "OK", "{out}");
+
+    let url = format!(
+        "https://127.0.0.1:{}/api/meta?kind=node",
+        world.server.http_addr.port()
+    );
+    let output = Command::new("curl")
+        .args(["-sk", "--http2", "-o", "-", "-w", "\n%{http_code}", &url])
+        .output()
+        .expect("curl http2");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let (body, status) = stdout.rsplit_once('\n').unwrap_or((&stdout, ""));
+    assert_eq!(status, "200", "HTTP/2 authority with port: {body}");
 }
 
 fn dummy_config() -> Config {

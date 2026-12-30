@@ -74,7 +74,11 @@ impl TargetPool {
             .parse()
             .map_err(|_| TargetError::Internal("invalid postgres url".into()))?;
         let timeout = format!("{timeout_ms}ms");
-        let acquire = Duration::from_millis(acquire_timeout_ms.max(1));
+        let acquire = Duration::from_millis(if acquire_timeout_ms == 0 {
+            30_000
+        } else {
+            acquire_timeout_ms
+        });
         let pool = PgPoolOptions::new()
             .max_connections(max_connections.max(1))
             .acquire_timeout(acquire)

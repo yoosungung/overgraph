@@ -37,8 +37,9 @@ Bolt advertise는 클라이언트가 재접속할 `host:port`다. 클러스터 �
 
 ## Probe와 metrics
 
-- liveness: `GET /health` (ops 포트)
-- readiness: `GET /readyz` (ops 포트). 카탈로그·default target 풀·`current` 세대. 종료 중이면 실패
+- startup: `GET /health` (ops 포트). 큰 세대 로드가 끝날 때까지 liveness를 미룬다
+- liveness: `GET /health` (ops 포트). `timeoutSeconds`는 1초보다 여유 있게 둔다
+- readiness: `GET /readyz` (ops 포트). 카탈로그·default target 풀·`current` 세대. 종료 중이면 실패. 같은 `current`면 세대를 다시 로드하지 않는다
 - `/metrics`는 클러스터 내부만. Ingress에 올리지 않는다
 - 관리 HTTP가 Ingress로 공개되면 `OVERGRAPH_OPS_LISTEN`으로 probe/metrics를 분리한다
 
@@ -78,3 +79,15 @@ docker run --rm -p 7687:7687 -p 8080:8080 -p 8081:8081 -p 9090:9090 \
 ```bash
 kubectl apply -k deploy/k8s/base
 ```
+
+베이스 `secret.yaml`은 placeholder다. 실제 DSN·토큰은 적용 전에 Secret으로 덮어쓴다. TLS Secret `overgraph-tls`(`tls.crt`/`tls.key`)도 따로 만든다.
+
+## loom 네임스페이스
+
+타깃은 loom `puppy-postgres`의 `dart` 스키마다. placeholder Secret과 인덱서 Job은 오버레이에 넣지 않는다.
+
+1. Secret `overgraph-secrets`(`OVERGRAPH_DART_URL`, query/admin 토큰)와 `overgraph-tls`를 만든다.
+2. `kubectl apply -k deploy/k8s/overlays/loom`
+3. 관리 HTTPS `/api/meta`에 `crates/server/examples/dart/mapping.json`을 table→view→node|edge 순으로 등록한다.
+4. `kubectl apply -f deploy/k8s/overlays/loom/indexer-job.yaml`
+5. 인덱서 Job이 성공하고 `/readyz`가 200이면 Bolt 또는 HTTP 질의 포트로 질의한다.

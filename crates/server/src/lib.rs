@@ -188,15 +188,12 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
     let ops = OpsState {
         catalog: catalog.clone(),
         pools: Arc::new(pools),
-        index_root: config.index_root.clone(),
+        generations: overgraph_index::GenerationStore::new(&config.index_root),
         ready_targets: Arc::new(ready_targets),
         ready: Arc::new(AtomicBool::new(false)),
         shutting_down: Arc::clone(&shutting_down),
         metrics: Arc::clone(&metrics),
     };
-    ops.refresh_ready().await;
-    let ops_arc = Arc::new(ops.clone());
-    ops_arc.spawn_refresh();
 
     let http_state = HttpState {
         catalog,
@@ -304,6 +301,10 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
     let bolt_task = tokio::spawn(async move {
         let _ = serve_bolt(bolt_listener, backend, auth, tls, max_conns, bolt_rx).await;
     });
+
+    ops.refresh_ready().await;
+    let ops_arc = Arc::new(ops.clone());
+    ops_arc.spawn_refresh();
 
     Ok(RunningServer {
         http_addr,

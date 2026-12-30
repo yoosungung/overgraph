@@ -321,3 +321,16 @@ async fn postgres_hydrate_text_keys_when_configured() {
     assert_eq!(rows[0][0], TargetValue::String("01728167".into()));
     assert_eq!(rows[0][1], TargetValue::String("아이지넷".into()));
 }
+
+#[tokio::test]
+async fn postgres_zero_timeout_still_acquires_connection() {
+    let url = std::env::var("OVERGRAPH_TEST_PG_URL")
+        .unwrap_or_else(|_| "postgres://postgres:postgres@127.0.0.1:55432/postgres".into());
+    let Ok(_) = sqlx::PgPool::connect(&url).await else {
+        return;
+    };
+    let pool = TargetPool::connect_postgres_readonly_with(&url, 2, 0)
+        .await
+        .expect("timeout_ms 0 must still acquire a connection");
+    pool.ping().await.unwrap();
+}

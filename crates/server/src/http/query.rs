@@ -374,29 +374,9 @@ async fn enforce_host_allowlist(
     req: Request,
     next: Next,
 ) -> Response {
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let hostname = host_name(host);
-    let allowed = st
-        .allowed_hosts
-        .iter()
-        .any(|h| h.eq_ignore_ascii_case(hostname) || h.eq_ignore_ascii_case(host));
-    if allowed {
+    if crate::http::host_allowed(&st.allowed_hosts, &req) {
         next.run(req).await
     } else {
         err(StatusCode::BAD_REQUEST, "validation", "host is not allowed")
     }
-}
-
-fn host_name(host: &str) -> &str {
-    if let Some(rest) = host.strip_prefix('[') {
-        return rest.split(']').next().unwrap_or(rest);
-    }
-    host.rsplit_once(':')
-        .filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit()))
-        .map(|(name, _)| name)
-        .unwrap_or(host)
 }

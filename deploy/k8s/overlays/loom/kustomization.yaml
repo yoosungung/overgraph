@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: loom
+resources:
+  - ../../base
+patches:
+  - path: configmap.yaml
+  - target:
+      kind: Secret
+      name: overgraph-secrets
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: overgraph-secrets
+  - target:
+      kind: Job
+      name: overgraph-indexer
+    patch: |
+      $patch: delete
+      apiVersion: batch/v1
+      kind: Job
+      metadata:
+        name: overgraph-indexer

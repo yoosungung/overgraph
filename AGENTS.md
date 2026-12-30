@@ -18,6 +18,7 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
 | `skills/` | 매핑 작성·등록 절차. MCP 서버는 두지 않음 | 루트 |
 | `deploy/SETUP.md` | 배포 런북 | `deploy/` |
 | `deploy/k8s/base/` | 단일 레플리카 Kustomize 베이스 | `deploy/k8s/base/` |
+| `deploy/k8s/overlays/loom/` | loom 네임스페이스 오버레이(dart 타깃, placeholder Secret 제외) | `deploy/k8s/overlays/loom/` |
 | `.github/workflows/ci.yml` | PR/push CI | `.github/workflows/` |
  
 규칙:

@@ -157,17 +157,7 @@ fn token_in(tokens: &[String], presented: &str) -> bool {
 }
 
 async fn enforce_host_allowlist(State(st): State<HttpState>, req: Request, next: Next) -> Response {
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let hostname = host_name(host);
-    let allowed = st
-        .allowed_hosts
-        .iter()
-        .any(|h| h.eq_ignore_ascii_case(hostname) || h.eq_ignore_ascii_case(host));
-    if allowed {
+    if host_allowed(&st.allowed_hosts, &req) {
         next.run(req).await
     } else {
         (
@@ -176,6 +166,29 @@ async fn enforce_host_allowlist(State(st): State<HttpState>, req: Request, next:
         )
             .into_response()
     }
+}
+
+pub(crate) fn host_allowed(allowed_hosts: &[String], req: &Request) -> bool {
+    let host = request_host(req);
+    let hostname = host_name(&host);
+    allowed_hosts
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(hostname) || h.eq_ignore_ascii_case(&host))
+}
+
+fn request_host(req: &Request) -> String {
+    if let Some(host) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .filter(|h| !h.is_empty())
+    {
+        return host.to_string();
+    }
+    req.uri()
+        .authority()
+        .map(|a| a.as_str().to_string())
+        .unwrap_or_default()
 }
 
 fn host_name(host: &str) -> &str {

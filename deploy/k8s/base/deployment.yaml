@@ -63,16 +63,25 @@ spec:
             - name: tls
               mountPath: /etc/overgraph/tls
               readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: ops
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
           readinessProbe:
             httpGet:
               path: /readyz
               port: ops
             periodSeconds: 5
+            timeoutSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
               port: ops
             periodSeconds: 10
+            timeoutSeconds: 3
       volumes:
         - name: data
           persistentVolumeClaim:
