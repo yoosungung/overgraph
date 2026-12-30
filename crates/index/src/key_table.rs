@@ -22,6 +22,10 @@ impl KeyTable {
         self.keys.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
     pub fn ordinal(&self, key: &[u8]) -> Option<u32> {
         self.keys
             .binary_search_by(|k| k.as_slice().cmp(key))

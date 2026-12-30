@@ -159,8 +159,7 @@ fn hydration_sql(
     if key_columns.len() == 1 {
         match dialect {
             Dialect::Sqlite => {
-                let ph = std::iter::repeat("?")
-                    .take(keys.len())
+                let ph = std::iter::repeat_n("?", keys.len())
                     .collect::<Vec<_>>()
                     .join(", ");
                 sql.push_str(&format!(

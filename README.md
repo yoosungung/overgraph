@@ -17,3 +17,5 @@ OVERGRAPH_DW_URL=dw.db cargo run -p overgraph-server -- --config crates/server/e
 Bolt는 `127.0.0.1:7687`, HTTP 관리는 `127.0.0.1:8080`(`/api/meta`, `/api/databases`)입니다. 타깃 DSN은 설정 파일의 `url_env` 환경 변수로만 넣습니다.
 
 loom dart E2E는 `OVERGRAPH_DART_URL`을 넣고 `cargo test -p overgraph-server --test dart_e2e`로 실행합니다. 매핑은 `crates/server/examples/dart/mapping.json`입니다.
+
+컨테이너와 단일 레플리카 Kubernetes는 [deploy/SETUP.md](deploy/SETUP.md)를 보세요.

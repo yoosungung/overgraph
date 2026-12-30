@@ -54,6 +54,7 @@ pub async fn build(req: BuildRequest<'_>) -> Result<BuildReport, IndexerError> {
     let lock_path = build_lock_path(req.index_root, req.target);
     let lock = OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(&lock_path)
@@ -157,7 +158,7 @@ async fn build_into(
     let mut edge_counts = BTreeMap::new();
     let mut checksums = BTreeMap::new();
     checksums.insert("mapping.json".into(), sha256_hex(mapping_json.as_bytes()));
-    for (label, _) in &node_counts {
+    for label in node_counts.keys() {
         checksums.insert(
             format!("keys/{label}"),
             file_sha256(&gdir.join("keys").join(label))?,

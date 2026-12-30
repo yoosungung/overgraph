@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: overgraph-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: overgraph-server
+  template:
+    metadata:
+      labels:
+        app: overgraph-server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: server
+          image: overgraph:local
+          imagePullPolicy: IfNotPresent
+          args: ["--config", "/etc/overgraph/config.toml"]
+          ports:
+            - name: bolt
+              containerPort: 7687
+            - name: http
+              containerPort: 8080
+            - name: ops
+              containerPort: 9090
+          envFrom:
+            - secretRef:
+                name: overgraph-secrets
+          env:
+            - name: OVERGRAPH_BOLT_TLS_CERT
+              value: /etc/overgraph/tls/tls.crt
+            - name: OVERGRAPH_BOLT_TLS_KEY
+              value: /etc/overgraph/tls/tls.key
+            - name: OVERGRAPH_HTTP_TLS_CERT
+              value: /etc/overgraph/tls/tls.crt
+            - name: OVERGRAPH_HTTP_TLS_KEY
+              value: /etc/overgraph/tls/tls.key
+            - name: OVERGRAPH_QUERY_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: overgraph-secrets
+                  key: OVERGRAPH_QUERY_TOKENS
+            - name: OVERGRAPH_ADMIN_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: overgraph-secrets
+                  key: OVERGRAPH_ADMIN_TOKENS
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/overgraph
+            - name: config
+              mountPath: /etc/overgraph/config.toml
+              subPath: config.toml
+            - name: tls
+              mountPath: /etc/overgraph/tls
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: ops
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: ops
+            periodSeconds: 10
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: overgraph-data
+        - name: config
+          configMap:
+            name: overgraph-config
+        - name: tls
+          secret:
+            secretName: overgraph-tls

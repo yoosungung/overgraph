@@ -181,11 +181,11 @@ impl BuildScan {
     }
 
     pub fn sqlite_conn(&mut self) -> Option<&mut sqlx::SqliteConnection> {
-        self.sqlite.as_mut().map(|c| &mut **c)
+        self.sqlite.as_deref_mut()
     }
 
     pub fn postgres_conn(&mut self) -> Option<&mut sqlx::PgConnection> {
-        self.postgres.as_mut().map(|c| &mut **c)
+        self.postgres.as_deref_mut()
     }
 
     pub async fn finish(mut self) -> Result<(), TargetError> {

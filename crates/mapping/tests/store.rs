@@ -13,6 +13,17 @@ async fn seeded() -> (tempfile::TempDir, CatalogStore) {
 }
 
 #[tokio::test]
+async fn open_sets_user_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("catalog.db");
+    let store = CatalogStore::open(&path).await.unwrap();
+    assert_eq!(store.user_version().await.unwrap(), 1);
+    drop(store);
+    let ro = CatalogStore::open_read_only(&path).await.unwrap();
+    assert_eq!(ro.user_version().await.unwrap(), 1);
+}
+
+#[tokio::test]
 async fn crud_roundtrip_examples() {
     let (_dir, store) = seeded().await;
     let node = store.get("node", "Customer").await.unwrap();

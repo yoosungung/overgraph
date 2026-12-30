@@ -1,3 +1,5 @@
+#![allow(clippy::too_many_arguments)]
+
 mod cancel;
 mod error;
 mod eval;
@@ -81,7 +83,7 @@ impl Budget {
     async fn cooperate(&mut self) -> Result<(), EngineError> {
         self.steps = self.steps.saturating_add(1);
         self.check_cancel()?;
-        if self.steps % 32 == 0 {
+        if self.steps.is_multiple_of(32) {
             tokio::task::yield_now().await;
             self.check_cancel()?;
         }

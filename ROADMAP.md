@@ -205,12 +205,12 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 성공: CI가 워크스페이스 테스트와 라이선스·권고 검사를 통과시키고, 컨테이너로 서버·인덱서를 띄우며, 단일 레플리카 k8s에서 readiness probe가 동작한다. 빈 `deploy/` stub은 만들지 않고, 이 마일스톤에서 실제 파일과 함께 만든다. M8과 M8.5가 끝나기 전에는 시작하지 않는다.
 
-- [ ] `.github/workflows/ci.yml`: `cargo fmt --all --check`, clippy, `cargo test --workspace`, `cargo deny check`, `cargo audit`. Postgres는 서비스 컨테이너. 허용 라이선스에 ELv2를 넣지 않는다
-- [ ] Dockerfile: 런타임 이미지에 `overgraph-server`와 `overgraph-indexer`. non-root
-- [ ] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, PVC는 `ReadWriteOnce`(`ReadWriteOncePod` 아님), Deployment `Recreate`, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서, advertise 주소, catalog `VACUUM INTO` 백업, 세대 rollback
-- [ ] D20: `deploy/k8s/base/`: replicas 1, PVC `ReadWriteOnce`, 서버 Deployment `strategy.type: Recreate`, 인덱서 Job + required `podAffinity`(같은 hostname). `ReadWriteOncePod`와 기본 `RollingUpdate`는 쓰지 않는다. 서버 Pod sidecar로 인덱서를 상시 두지 않는다. readiness `/readyz`, Bolt·관리·ops 포트 분리. Bolt advertise는 Service DNS. `/metrics`는 Ingress에 올리지 않는다
-- [ ] 카탈로그 SQLite는 서버 rw + 인덱서 RO, 같은 호스트. `PRAGMA user_version` 마이그레이션. 멀티 레플리카는 카탈로그 저장을 옮기기 전에는 하지 않음
-- [ ] README에 컨테이너 quickstart 링크. 계약 본문은 ARCHITECTURE로만 연결
+- [x] `.github/workflows/ci.yml`: `cargo fmt --all --check`, clippy, `cargo test --workspace`, `cargo deny check`, `cargo audit`. Postgres는 서비스 컨테이너. 허용 라이선스에 ELv2를 넣지 않는다
+- [x] Dockerfile: 런타임 이미지에 `overgraph-server`와 `overgraph-indexer`. non-root
+- [x] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, PVC는 `ReadWriteOnce`(`ReadWriteOncePod` 아님), Deployment `Recreate`, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서, advertise 주소, catalog `VACUUM INTO` 백업, 세대 rollback
+- [x] D20: `deploy/k8s/base/`: replicas 1, PVC `ReadWriteOnce`, 서버 Deployment `strategy.type: Recreate`, 인덱서 Job + required `podAffinity`(같은 hostname). `ReadWriteOncePod`와 기본 `RollingUpdate`는 쓰지 않는다. 서버 Pod sidecar로 인덱서를 상시 두지 않는다. readiness `/readyz`, Bolt·관리·ops 포트 분리. Bolt advertise는 Service DNS. `/metrics`는 Ingress에 올리지 않는다
+- [x] 카탈로그 SQLite는 서버 rw + 인덱서 RO, 같은 호스트. `PRAGMA user_version` 마이그레이션. 멀티 레플리카는 카탈로그 저장을 옮기기 전에는 하지 않음
+- [x] README에 컨테이너 quickstart 링크. 계약 본문은 ARCHITECTURE로만 연결
 
 ### M12 — HTTP 질의 API와 탐색 성능
 

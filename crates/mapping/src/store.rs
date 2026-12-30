@@ -12,6 +12,7 @@ use crate::schema::validate_document;
 use crate::typed::{self, kind_of, name_of};
 
 const CATALOG_SQL: &str = include_str!("../sql/catalog.sql");
+const CATALOG_USER_VERSION: i64 = 1;
 
 #[derive(Clone)]
 pub struct CatalogStore {
@@ -48,6 +49,7 @@ impl CatalogStore {
             .execute(&pool)
             .await
             .map_err(|e| MappingError::Internal(e.to_string()))?;
+        migrate_user_version(&pool, false).await?;
         Ok(Self {
             pool,
             path,
@@ -67,11 +69,19 @@ impl CatalogStore {
             .connect_with(opts)
             .await
             .map_err(|e| MappingError::Internal(e.to_string()))?;
+        migrate_user_version(&pool, true).await?;
         Ok(Self {
             pool,
             path,
             read_only: true,
         })
+    }
+
+    pub async fn user_version(&self) -> Result<i64, MappingError> {
+        sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| MappingError::Internal(e.to_string()))
     }
 
     pub fn path(&self) -> &Path {
@@ -215,6 +225,25 @@ impl CatalogStore {
             documents: docs,
         })
     }
+}
+
+async fn migrate_user_version(pool: &SqlitePool, read_only: bool) -> Result<(), MappingError> {
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| MappingError::Internal(e.to_string()))?;
+    if version > CATALOG_USER_VERSION {
+        return Err(MappingError::Internal(format!(
+            "catalog user_version {version} is newer than supported {CATALOG_USER_VERSION}"
+        )));
+    }
+    if !read_only && version < CATALOG_USER_VERSION {
+        sqlx::query("PRAGMA user_version = 1")
+            .execute(pool)
+            .await
+            .map_err(|e| MappingError::Internal(e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn kind_order(kind: &str) -> u8 {

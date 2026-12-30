@@ -43,6 +43,7 @@ pub struct OvergraphBackend {
 }
 
 impl OvergraphBackend {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         targets: HashMap<String, TargetRuntime>,
         default_target: Option<String>,

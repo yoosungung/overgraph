@@ -1,0 +1,47 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: overgraph-indexer
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: overgraph-indexer
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: overgraph-server
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: indexer
+          image: overgraph:local
+          imagePullPolicy: IfNotPresent
+          command: ["overgraph-indexer"]
+          args:
+            - --catalog
+            - /var/lib/overgraph/catalog/catalog.db
+            - --index-root
+            - /var/lib/overgraph/index
+            - --target
+            - dw
+            - --target-postgres
+            - "$(OVERGRAPH_DW_URL)"
+          envFrom:
+            - secretRef:
+                name: overgraph-secrets
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/overgraph
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: overgraph-data

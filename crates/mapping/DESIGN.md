@@ -28,7 +28,7 @@ cargo test -p overgraph-mapping
 
 ## 정규화 SQLite 카탈로그 스키마 (`sql/catalog.sql`)
 
-모든 테이블은 `STRICT`이며 `IF NOT EXISTS`로 멱등 생성한다. 교환 JSON에는 대리키 `id`가 없다. 현재 스키마 버전 관리는 없다. M11에서 `PRAGMA user_version`으로 올리고, 운영 백업은 서버를 멈추지 않는 `VACUUM INTO` 또는 동등한 온라인 복사로 런북에 적는다. 카탈로그 파일은 서버 프로세스와 같은 호스트의 로컬 디스크에 둔다.
+모든 테이블은 `STRICT`이며 `IF NOT EXISTS`로 멱등 생성한다. 교환 JSON에는 대리키 `id`가 없다. RW 오픈은 `PRAGMA user_version`을 현재 스키마 버전 `1`로 올린다. 더 큰 버전은 거절한다. 인덱서 RO 오픈은 버전을 바꾸지 않는다. 운영 백업은 서버를 멈추지 않는 `VACUUM INTO`다. 카탈로그 파일은 서버 프로세스와 같은 호스트의 로컬 디스크에 둔다.
 
 - **`meta_tables`**: `name` PK, `description`, `target`, `db`, `schema`, `table_name`, `pk_json`, `fk_json`, `scope_filter`, `default_filter`
   - **`meta_table_columns`**: `table_name` FK(`ON DELETE CASCADE`), `name`, `type`, `nullable` — PK `(table_name, name)`

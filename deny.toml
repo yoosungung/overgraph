@@ -1,0 +1,41 @@
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unmaintained = "workspace"
+unsound = "workspace"
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is required by sqlx 0.9.1 DW decoding; no MSRV-compatible replacement in this ship" },
+  { id = "RUSTSEC-2025-0134", reason = "transitive unmaintained rustls-pemfile via axum-server; Bolt TLS uses rustls-pki-types" },
+]
+
+[licenses]
+unused-allowed-license = "allow"
+confidence-threshold = 0.8
+private = { ignore = true }
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+  "BSL-1.0",
+  "OpenSSL",
+  "CDLA-Permissive-2.0",
+  "CC0-1.0",
+  "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

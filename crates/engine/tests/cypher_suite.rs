@@ -464,7 +464,7 @@ async fn aggregation_count_sum_avg_collect() {
             let mut ids: Vec<i64> = items
                 .iter()
                 .map(|c| match c {
-                    Cell::Int(n) => *n as i64,
+                    Cell::Int(n) => *n,
                     other => panic!("collect item {other:?}"),
                 })
                 .collect();

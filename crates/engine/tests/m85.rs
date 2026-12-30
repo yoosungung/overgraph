@@ -104,7 +104,7 @@ async fn hop_query_returns_keys_without_ghost_rows_after_target_delete() {
     assert!(props.missing_hydrate_rows >= 1);
 
     let store = GenerationStore::new(&index_root);
-    assert_eq!(store.pin("dw").unwrap().generation_id.len() > 10, true);
+    assert!(store.pin("dw").unwrap().generation_id.len() > 10);
 }
 
 #[tokio::test]
