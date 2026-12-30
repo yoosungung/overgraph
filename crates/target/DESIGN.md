@@ -63,6 +63,11 @@ SQLite의 날짜/UUID/DECIMAL 텍스트 컬럼은 매핑의 `table.columns[].typ
 | `select_start_keys` | `engine` | 단일 변수 AND 푸시다운 조건을 바인드 파라미터로 적용해 시작 노드 키 목록 반환(`max_rows`·타임아웃 적용) |
 | `introspect` | `server` HTTP | SQLite `sqlite_master` table/view, Postgres `pg_class` table/view/matview와 `pg_attribute` 컬럼 조회 |
 
+## 이후 (M9)
+
+- `introspect_tables`/`introspect_table_columns`에 선택 `schema` 필터. Postgres 목록은 `{schema, name}`을 분리한다.
+- `sample_column(schema, table, column, limit)`: 읽기 전용, 식별자 인용, NULL 제외, `limit` 상한. 호출자 자유 SQL 없음.
+
 ## 테스트 전략
 
 동일한 통합 테스트 스위트를 임시 SQLite 파일(기본 실행)과 Postgres(`OVERGRAPH_TEST_PG_URL` 설정 시) 양쪽에서 돌려 읽기 전용 강제, DW 타입 디코딩, `join`/`UNION ALL` 컴파일, 청킹 수화(정수·텍스트 단일 키), 복합 키 수화를 M2부터 함께 검증한다.

@@ -4,7 +4,7 @@ RDB(DW/마트)를 원본으로 두고, 매핑된 테이블을 그래프로 읽�
 
 물리 스키마는 `table → view → ontology`로 연결합니다. 멀티홉은 타깃 DB 밖의 희소 압축 인덱스로 수행하고, 속성만 타깃에서 읽습니다. 인덱스는 ETL 이후 빌드합니다. 질의는 Bolt로 받습니다.
 
-계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 계획은 [ROADMAP.md](ROADMAP.md), 실행 방법은 각 crate `DESIGN.md`의 `## Commands`를 보세요.
+계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 계획은 [ROADMAP.md](ROADMAP.md), 실행 방법은 각 crate `DESIGN.md`의 `## Commands`를 보세요. 출하 목표는 HydraDB 그래프 엔진에 준하는 운영 수준이며, 원본은 계속 타깃 RDB입니다.
 
 ## Quickstart
 

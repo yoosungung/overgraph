@@ -40,7 +40,21 @@ cargo test -p overgraph-engine --test cypher_suite
   - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `IN`, `IS [NOT] NULL`.
   - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`). 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키다.
   - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라·리스트·맵 파라미터 `$name`.
-- 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장.
+- 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장, `UNION`, `CALL`, `WITH *`.
+
+## 이후 (M8)
+
+- `UNION` / `UNION ALL` 파서·실행. 팔마다 독립 실행 후 열 이름 일치 검사. `UNION`은 중복 행 제거.
+- `count(DISTINCT …)`, `min`, `max` 평가.
+- `WHERE` `CONTAINS`, `ENDS WITH`.
+- 스키마 인트로스펙트 함수(`labels`/`properties`/`type`)는 넣지 않는다. 발견은 매핑 카탈로그다.
+- `*min..max`는 계속 reachability. trail 다중도로 바꾸지 않는다.
+- 실행 중 취소 플래그. 서버 `RESET`이 엔진 timeout과 같이 질의를 끊을 수 있게 한다.
+
+## 이후 (M12)
+
+- 양끝 ordinal이 고정된 1-hop은 이웃 열거 대신 존재 검사.
+- 스캔 엣지·중간 행 예산.
 
 ## 바인딩 · 플래닝 · 실행
 

@@ -36,5 +36,5 @@ This file provides guidance to AI coding assistants (Claude Code, Codex, Gemini,
  
 ## 3. Status
  
-M1–M7 매핑·타깃·CSC·Cypher 엔진·Bolt/HTTP 서버·loom dart E2E 구현. 계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 마일스톤은 [ROADMAP.md](ROADMAP.md). 구현은 Rust(MSRV 1.94+, Cargo workspace: `crates/{mapping,target,index,indexer,engine,server}/`). 타깃은 `sqlx`로 SQLite(test) 다음 Postgres(DW). 매핑은 임베디드 SQLite 카탈로그 + HTTP `/api/meta`, 공개 질의는 Bolt(`boltr 0.3.1` `boltr::server` + 자체 `BoltBackend`, Bolt 5.1–5.4). `references/`는 로컬 참고용(`hydradb/`, `sql-mcp/`)이며 gitignore다. HydraDB 코드는 ELv2이므로 재사용하지 않는다. 매핑·카탈로그 API 패턴은 `references/sql-mcp/`를 본다.
+M1–M7 매핑·타깃·CSC·Cypher 엔진·Bolt/HTTP 서버·loom dart E2E 구현. 출하 목표는 HydraDB 그래프 엔진 수준의 상품 운영(D14)이며, 남은 일은 ROADMAP M8–M12다. 계약은 [ARCHITECTURE.md](ARCHITECTURE.md), 마일스톤은 [ROADMAP.md](ROADMAP.md). 구현은 Rust(MSRV 1.94+, Cargo workspace: `crates/{mapping,target,index,indexer,engine,server}/`). 타깃은 `sqlx`로 SQLite(test) 다음 Postgres(DW). 매핑은 임베디드 SQLite 카탈로그 + HTTP `/api/meta`, 공개 질의는 Bolt(`boltr 0.3.1` `boltr::server` + 자체 `BoltBackend`, Bolt 5.1–5.4). `references/`는 로컬 참고용(`hydradb/`, `sql-mcp/`)이며 gitignore다. HydraDB 코드는 ELv2이므로 재사용하지 않는다. 매핑·카탈로그 API 패턴은 `references/sql-mcp/`를 본다.
 

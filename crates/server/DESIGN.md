@@ -53,7 +53,7 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 ## Bolt 내부 설계 (`src/bolt/`)
 
 - **프레임워크 및 프로토콜**: `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `BoltServer`가 TCP 리스너, Bolt 5.1–5.4 협상(4.4 거절), PackStream/청크 프레이밍, 연결 상태 머신(`Negotiation`/`Authentication`/`Ready`/`Streaming`/`TxReady`/`TxStreaming`/`Failed`/`Defunct`), `PULL {n}` 청킹, `DISCARD`, `FAILED`→`RESET`→`IGNORED`, `TELEMETRY`, `GOODBYE`, `handshake_timeout`, `max_unauthenticated_message_size`(64 KiB)를 처리한다. HydraDB `bolt-server` 코드는 쓰지 않는다.
-- **인증 (`auth.rs`)**: M6 첫 범위는 no-auth 정책이다. `AuthValidator::validate`가 `none`/`basic` 등 드라이버가 전달한 모든 `LOGON` 자격 증명을 검증 없이 수락하고 `AuthInfo`를 반환한다.
+- **인증 (`auth.rs`)**: 현재 구현은 no-auth다. M10에서 토큰 검증기로 교체한다. 토큰은 파일 또는 환경 변수. 루프백 listen만 설정으로 no-auth를 남긴다.
 - **백엔드 (`backend.rs`)**:
   - `ROUTE`: 단일 노드 라우팅 테이블(`READ`/`ROUTE`) 응답.
   - `database` 파라미터로 `target`을 선택한다(생략 시 `default_target`, 미설정 또는 미등록 타깃이면 실패 응답).
@@ -66,3 +66,17 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 - `GET /api/meta?kind=` · `GET /api/meta/{kind}/{name}` · `POST /api/meta` · `PUT /api/meta/{kind}/{name}` · `DELETE /api/meta/{kind}/{name}`
 - `GET /api/databases` · `GET /api/databases/{id}/tables` · `GET /api/databases/{id}/tables/{table}`
 - 에러 응답 JSON은 `{ "code", "message" }`. HTTP 상태: `validation` 400, `not_found` 404, 내부 오류 500. 로그·에러 응답에는 DSN/비밀번호를 싣지 않는다.
+
+## 이후 (구현 전 설계)
+
+M9–M12에서 코드를 넣기 전에 이 절을 구현 설계로 옮긴다. 지금은 계획만 고정한다.
+
+- **M9 `/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. 응답에 물리 SQL·DSN 없음.
+- **M9 `/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`.
+- **M9 Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`.
+- **M9 오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. 현재 introspect 실패는 일반 `internal error`다.
+- **M10 인증·TLS**: `OVERGRAPH_AUTH_TOKEN` 또는 토큰 파일. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
+- **M10 운영 포트**: 관리 listen에 `/health`, `/readyz`, `/metrics`. `/readyz`는 카탈로그·풀·`current` 세대.
+- **M10 수명**: SIGTERM → `/readyz` 실패 → 신규 Bolt 거절 → 진행 질의 대기 상한 → 종료.
+- **M10 관측**: `tracing` JSON 또는 텍스트. 토큰·DSN·질의 파라미터를 기본 필드에 넣지 않음.
+- **M12**: 별도 listen의 HTTP 질의 라우터. Bolt 백엔드와 같은 `Engine::execute`.

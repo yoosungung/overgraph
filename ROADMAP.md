@@ -6,6 +6,8 @@
 
 타깃 RDB를 원본으로 두고, `table → view → ontology` 매핑 위에서 읽기 Cypher를 실행한다. 멀티홉은 타깃 밖 CSC 세대로 가속하고, 속성 수화만 타깃 SELECT로 한다. 매핑은 임베디드 SQLite 카탈로그와 HTTP `/api/meta`로 관리하고, 인덱스 빌드는 ETL 도구가 담당한다.
 
+출하 목표는 HydraDB 그래프 엔진과 같은 **상품 운영 수준**이다. 공식 Neo4j 드라이버, 인증·TLS, 예산·취소, readiness·metrics, CI·컨테이너·단일 레플리카 배포, 운영 런북을 갖춘다. 저장 원본을 SlateDB·객체 저장소로 바꾸거나 쓰기 경로를 여는 것은 목표가 아니다.
+
 ## 재료
 
 | 출처 | 가져올 설계 | 가져오지 않을 것 |
@@ -14,9 +16,12 @@
 | `references/hydradb/crates/pg-graph-csr/` | 정/역방향 인접 구조, `edge_ordinal` 병렬 배열, 빌드 검사(중복 노드·엣지 키, 끊긴 끝점) | 질의 시점 임시 CSR만으로 멀티홉을 끝내는 구조 |
 | `references/hydradb/crates/pg-hydradb/` | (대조) 기존 테이블 등록 | `hydradb.*` 복사 테이블, 트리거, Cypher 없는 SQL 함수 표면 |
 | `references/hydradb/crates/bolt-server/` | (대조) `boltr` 서버 프레임워크(MIT/Apache-2.0) 활용, 단일 문장 `BEGIN`/`COMMIT` 제약 설계 | ELv2 `hydradb-bolt-server` 소스 코드 |
-| `references/sql-mcp/` | `table`/`view` JSON, identity view, `name`/`physical_ident`, 타깃 SELECT only, 전체 연결 검증, 임베디드 SQLite 카탈로그 + HTTP `/api/meta`·`/api/databases` | cube·metric·segment, 시맨틱 SQL 컴파일, `permission_filters`/`role`, `CROSS JOIN` 폴백 |
+| `references/sql-mcp/` | `table`/`view` JSON, identity view, `name`/`physical_ident`, 타깃 SELECT only, 전체 연결 검증, 임베디드 SQLite 카탈로그 + HTTP `/api/meta`·`/api/databases` | cube·metric·segment, 시맨틱 SQL 컴파일, `permission_filters`/`role`, `CROSS JOIN` 폴백, `minus`/`EXCEPT`, libSQL, 시맨틱 SQL MCP, FTS/임베딩 검색 |
+| `references/sql-mcp/` 작성 표면 (M9) | 물리 카탈로그 `?schema=` · 컬럼 sample, `sample_limit`, Host allowlist, 에러 DSN 마스킹, `GET /api/meta?kind=` 허용 목록, 등록 스킬(`table → view → node\|edge`) | cube/metric UI, MCP Resources, `GET /ui` 매핑 편집기(미결정) |
+| `references/hydradb/` 0.6 상품 표면 (M8–M12) | Hydra가 광고하는 읽기 방언(`UNION`/`UNION ALL`, `OPTIONAL MATCH`, bounded 가변 길이, 집계), 토큰 인증, TLS, `/healthz`·`/readyz`·`/metrics` 분리, 예산 초과는 실패, 질의 취소, 구조화 로그, 컨테이너·배포 런북 | SlateDB, WAL overlay, 객체 저장소 CAS, GraphBLAS/GDS를 출하 전제로 두지 않음, `algo.*` 경로 프로시저, 분산 프록시, Hydra `labels()`/`properties()` 인트로스펙트 Cypher 복제, 쓰기 Cypher |
+| `references/sql-mcp/` 출하 (M11) | CI, release 바이너리, Dockerfile, `deploy/SETUP.md`, `deploy/k8s/base/`, replicas 1 | semantic-ui 빌드 선행, MCP stdio, 멀티 레플리카 emptyDir |
 
-`references/hydradb/`는 ELv2다. **코드 재사용 없음. 설계 참고만.** Bolt 프로토콜·세션 서버 프레임워크는 crates.io `boltr 0.3.1`(MIT/Apache-2.0)을 사용한다.
+`references/hydradb/`는 ELv2다. **코드 재사용 없음. 설계 참고만.** Bolt 프로토콜·세션 서버 프레임워크는 crates.io `boltr 0.3.1`(MIT/Apache-2.0)을 사용한다. 로컬 스냅샷은 HydraDB `0.6.0`(2026-12-14)과 sql-mcp(2026-12)다.
 
 ## 완료
 
@@ -32,6 +37,14 @@
 - D8: `sqlx` `SqlitePool`/`PgPool` 분리 추상(`sqlx::AnyPool` 금지) · DB 세션 읽기 전용 강제 · 스트리밍 스캔/수화 경로 분리 · M2부터 SQLite+Postgres 공통 테스트 하네스.
 - D9: Bolt는 `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `boltr::server`(`BoltBackend`)를 사용해 Bolt 5.1–5.4(`HELLO`+`LOGON`)만 지원(4.4 제외). 첫 범위 인증은 no-auth(드라이버 `LOGON` 자격 증명 무조건 수락). 단일 문장 읽기 `BEGIN`/`COMMIT` + 단일 노드 `ROUTE` 지원.
 - D10: Cargo workspace 크레이트 경계(`crates/{mapping,target,index,indexer,engine,server}/`) 및 멀티 타깃 지원(`<index-root>/<target>/...`, `indexer --target <id>`, Bolt `database` → `target`).
+- D11: 2026-12-30 레퍼런스 재분석. HydraDB 0.6.0·sql-mcp 현재 트리와 공개 문서를 다시 대조했다. M1–M7이 이미 가져온 재료는 유지한다. 상품 출하 기준을 반영한 남은 일은 M8–M12다.
+- D12: 그래프 스키마 발견의 정본은 매핑 카탈로그(`mapping.json` · HTTP `/api/meta`)다. Hydra/Neo4j 인트로스펙트 Cypher(`labels()`, `properties()`, `CALL db.*`, 노드·관계 객체 `RETURN`)는 복제하지 않는다.
+- D13: `*1..n` 시맨틱은 D6 reachability를 유지한다. HydraDB experimental·Neo4j의 trail(경로 다중도)과 사이클·다중 경로에서 결과가 다를 수 있음을 소비자에게 고정한다.
+- D14: 출하 목표는 HydraDB 그래프 엔진 수준의 상품 운영이다. 공식 Bolt 드라이버, 인증, TLS, 예산, readiness/metrics, CI, 컨테이너, 단일 레플리카 배포를 포함한다. 원본은 계속 타깃 RDB다.
+- D15: 루프백 개발은 평문·선택적 no-auth를 허용한다. 루프백이 아닌 listen은 토큰 인증을 요구하고, 배포 기본은 TLS다. Bolt 비밀번호 필드에 토큰을 넣는다(Hydra·Neo4j 드라이버 관례).
+- D16: Bolt TLS는 현재 고정 버전 `boltr 0.3.1`의 `tls` feature(`tokio-rustls`)로 연다. `boltr` 0.5 업그레이드는 MSRV가 1.94를 넘기 전에는 하지 않는다.
+- D17: 공개 질의의 첫 표면은 Bolt다. 드라이버를 못 쓰는 클라이언트를 위한 HTTP 질의 API(`POST` JSON, 선택 NDJSON)는 Bolt 상품 운영(M10) 다음 M12에 둔다. 관리 HTTP와 포트를 나눈다.
+- 레퍼런스 재분석 산출: 반영/비반영은 이 파일 재료 표, 계약은 ARCHITECTURE, 이후 내부 형태는 각 crate `DESIGN.md`의 **이후** 절.
 
 ## 남은 일
 
@@ -39,7 +52,7 @@
 
 - [x] [ARCHITECTURE.md](ARCHITECTURE.md) 계약·매핑·세대·질의 형태
 - [x] 이 ROADMAP
-- [x] D1–D10 결정 기록
+- [x] D1–D17 결정 기록
 
 ### M1 — 매핑 카탈로그 (`crates/mapping/`)
 
@@ -112,10 +125,68 @@
 - [x] 속성 있는 엣지 key, PG view/materialized view를 table 문서로 등록
 - [x] dart puppy-postgres E2E: 임원 1-hop Bolt = SQL, 매핑 `crates/server/examples/dart/`
 
-### M8 — loom Hydra 대체
+### M8 — 상품 읽기 Cypher
 
-M7 이후. Hydra Active 그래프를 같은 읽기 엔진으로 조회한다. 쓰기 정본을 PG로 둘지 Overgraph에 쓰기 경로를 둘지는 loom ROADMAP M10 착수 때 정한다.
+HydraDB가 광고하는 읽기 방언과 loom Hydra 대체가 요구하는 읽기를 맞춘다. 쓰기는 계속 거절한다.
+
+성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
+
+- [ ] D12: 스키마 발견은 `/api/meta`·세대 `mapping.json`. Hydra 인트로스펙트 Cypher 비채택
+- [ ] `UNION` / `UNION ALL`: 읽기만, 팔 열 이름 동일, 혼합·중첩 거절
+- [ ] 집계 `count(DISTINCT)`, `min`, `max`. Hydra legacy에 없어도 상품·loom fragment가 요구한다
+- [ ] `WHERE` `CONTAINS`, `ENDS WITH`
+- [ ] 쉼표로 이은 `MATCH` 패턴은 이후. M8 성공 조건 아님
+- [x] D13: reachability와 Hydra/Neo4j trail 차이를 ARCHITECTURE에 기록. 소비자 어댑터 전제는 착수 때 맞춘다
+- [ ] 쓰기 Cypher·WAL overlay·`hydradb.*` 복사 테이블은 계속 거절
+
+### M9 — 매핑 작성 카탈로그 (sql-mcp 작성 표면)
+
+성공: 작성자가 물리 스키마·컬럼 샘플을 HTTP로 보고 `table → view → node|edge`를 등록할 수 있다. 타깃 DSN은 응답·로그에 없다.
+
+- [ ] `GET /api/databases/{id}/tables?schema=` · describe에 `schema` 분리. Postgres는 `schema.table` 합성 이름에 의존하지 않음
+- [ ] `GET /api/databases/{id}/tables/{table}/columns/{column}/sample?schema=&limit=` 및 설정 `sample_limit`
+- [ ] `GET /api/meta?kind=` 허용 kind만. 그 외 `validation`
+- [ ] HTTP·타깃 오류 메시지에서 DSN/비밀번호 마스킹. 목록 응답은 계속 시크릿 비노출
+- [ ] HTTP 관리 리스너 Host allowlist(기본 loopback, 추가 호스트는 설정/환경 변수)
+- [ ] 저장소 `skills/`에 매핑 작성·등록 절차. MCP 서버·질의 MCP는 두지 않음
+- [ ] SQLite 타깃 `table.schema == "main"`을 연결 검증에서도 거절(현재는 컴파일 `qualify_table`만 강제)
+
+### M10 — 상품 운영 런타임
+
+성공: 루프백이 아닌 배포에서 토큰 없이 Bolt/관리 HTTP에 붙지 못하고, TLS를 켠 공식 드라이버가 질의하며, `/readyz`가 준비 상태를 구분하고, 예산 초과·클라이언트 `RESET`이 실행 중 질의를 실패·취소한다.
+
+- [ ] D15: 토큰 인증. 토큰은 파일 또는 환경 변수. 로그·에러에 토큰을 넣지 않음. 루프백만 개발용 no-auth 허용
+- [ ] D16: Bolt TLS(`boltr` `tls` feature). 인증서·키 경로 설정. 평문 `bolt://`는 루프백 개발만
+- [ ] 관리 HTTP TLS(인증서 설정 시). Host allowlist와 함께
+- [ ] `GET /health` 생존. 관리 포트 `GET /readyz`(카탈로그·타깃 풀·게시 세대). `GET /metrics` Prometheus, 히스토그램 단위는 이름에
+- [ ] Bolt `RESET`/연결 종료 시 실행 중 질의 취소. 예산 초과는 절단 성공이 아니라 실패
+- [ ] SIGTERM 시 신규 수락 중단, 진행 중 질의는 상한 시간 안에 끝낸 뒤 종료
+- [ ] 구조화 로그(`tracing`). 질의 텍스트·파라미터 기본 비기록. 느린 질의는 기간·target·generation만
+- [ ] 동시 질의 상한. 타깃 풀 대기와 Bolt `max_sessions`를 설정으로 노출
+
+### M11 — 출하 패키지와 배포
+
+성공: CI가 워크스페이스 테스트를 통과시키고, 컨테이너로 서버·인덱서를 띄우며, 단일 레플리카 k8s에서 readiness probe가 동작한다. 빈 `deploy/` stub은 만들지 않고, 이 마일스톤에서 실제 파일과 함께 만든다.
+
+- [ ] `.github/workflows/ci.yml`: `cargo fmt --all --check`, clippy, `cargo test --workspace`. Postgres는 서비스 컨테이너
+- [ ] Dockerfile: 런타임 이미지에 `overgraph-server`와 `overgraph-indexer`. non-root
+- [ ] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서
+- [ ] `deploy/k8s/base/`: replicas 1, readiness `/readyz`, Bolt·관리 포트 분리, 카탈로그 PVC. 인덱스 디렉터리도 볼륨
+- [ ] 카탈로그 SQLite는 서버 rw + 인덱서 RO. 멀티 레플리카는 카탈로그 저장을 옮기기 전에는 하지 않음
+- [ ] README에 컨테이너 quickstart 링크. 계약 본문은 ARCHITECTURE로만 연결
+
+### M12 — HTTP 질의 API와 탐색 성능
+
+성공: 드라이버 없는 클라이언트가 인증된 HTTP로 같은 읽기 Cypher를 보내고, 큰 그래프에서 compact CSC 탐색이 예산 안에서 끝난다. GraphBLAS C 의존은 이 마일스톤의 출하 조건이 아니다.
+
+- [ ] D17: `POST /v1/graphs/{target}/query` JSON. 선택 `Accept: application/x-ndjson`. 토큰은 `Authorization: Bearer`
+- [ ] HTTP 질의 취소. 진행 중 query id만
+- [ ] 플래너: 양끝 고정 1-hop은 존재 검사(expand-into). 시작점 선택은 키·선택적 속성 푸시다운 유지
+- [ ] 질의 예산에 스캔 엣지·중간 행을 추가. 초과 시 실패
+- [ ] GraphBLAS·속성 CSC 인덱스·증분 CSC는 M12 이후. 인덱서는 계속 전체 재빌드
 
 ## 미결정
 
-- Hydra 대체 시 그래프 쓰기 정본 위치 (PG 테이블 vs Overgraph 쓰기 저장소)
+- Hydra 대체 시 그래프 쓰기 정본 위치 (PG 테이블 vs Overgraph 쓰기 저장소). 상품 읽기 출하와 분리한다
+- 매핑 작성 UI(`GET /ui`)를 둘지. 두면 sql-mcp semantic-ui의 table/view 캔버스만 보고, cube/metric/role 화면은 가져오지 않음
+- OTLP export와 실패 질의 외부 싱크. M10 metrics 이후
