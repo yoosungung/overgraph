@@ -46,12 +46,13 @@
 - D17: 공개 질의의 첫 표면은 Bolt다. 드라이버를 못 쓰는 클라이언트를 위한 HTTP 질의 API(`POST` JSON, 선택 NDJSON)는 Bolt 상품 운영(M10) 다음 M12에 둔다. 관리 HTTP와 포트를 나눈다.
 - D18: M11 배포 전에 M8 결과 정확성과 M8.5 프로덕션 하드닝을 출하 Gate로 둔다. M8은 Cell DW 타입, `collect()` 리스트, 파서 쓰기 거절을 닫는다. M8.5는 세대 캐시, 배치 수화, 누락 행 drop, 진짜 스트리밍, 게시 fsync, PG 스냅샷 빌드를 닫는다.
 - D19: 토큰은 admin과 query로 나눈다. `/api/meta` 쓰기와 column sample은 admin이다. `table.scope_filter`/`default_filter`는 신뢰된 SQL 조각이므로 질의 토큰으로 매핑을 바꾸지 않는다. 각 역할은 로테이션용 복수 토큰을 동시에 허용한다.
-- D20: 기본 K8s는 카탈로그·인덱스 RWO 볼륨을 서버와 인덱서가 같은 노드에서 연다. 인덱서 기본 실행은 서버와 같은 노드의 Job이며, required `podAffinity`(`topologyKey: kubernetes.io/hostname`)로 고정한다. 상시 sidecar는 기본이 아니다. RWX/NFS에 SQLite WAL과 `flock`을 두지 않는다. 인덱서가 관리 HTTP로 매핑을 받고 세대를 객체 저장소에 올리는 분리는 멀티 레플리카와 함께 M11 이후로 둔다.
+- D20: 기본 K8s는 카탈로그·인덱스 RWO 볼륨을 서버와 인덱서가 같은 노드에서 연다. 인덱서 기본 실행은 서버와 같은 노드의 Job이며, required `podAffinity`(`topologyKey: kubernetes.io/hostname`)로 고정한다. 상시 sidecar는 기본이 아니다. PVC AccessMode는 `ReadWriteOnce`다. `ReadWriteOncePod`는 같은 노드의 인덱서 Job을 막으므로 쓰지 않는다. 서버 Deployment는 `strategy.type: Recreate`다. 기본 `RollingUpdate`는 RWO에서 새 Pod가 먼저 떠 Multi-Attach 교착이 난다. RWX/NFS에 SQLite WAL과 `flock`을 두지 않는다. 인덱서가 관리 HTTP로 매핑을 받고 세대를 객체 저장소에 올리는 분리는 멀티 레플리카와 함께 M11 이후로 둔다.
 - D21: `/readyz`는 카탈로그와 `default_target`(없으면 구성된 타깃)의 풀·게시 세대를 본다. 다른 타깃의 일시 장애로 Pod 전체를 Service에서 내리지 않는다. probe는 백그라운드 검사 결과를 본다.
 - D22: `/health`·`/readyz`는 토큰 없이 받는다. `/metrics`도 토큰 없이 받되 클러스터 내부에서만 연다. 관리 HTTP가 Ingress로 공개되면 `/health`·`/readyz`·`/metrics`는 공개하지 않는 ops listen으로 옮긴다. `/api/*`와 질의 HTTP는 토큰을 요구한다. kubelet probe와 Prometheus 스크래퍼가 관리 토큰을 갖지 않게 한다.
 - 레퍼런스 재분석 산출: 반영/비반영은 이 파일 재료 표, 계약은 ARCHITECTURE, 이후 내부 형태는 각 crate `DESIGN.md`의 **이후** 절.
 - 2026-12-30 솔루션 아키텍트 검토 반영: MVP 구현 갭은 M8·M8.5, 토큰 분리·ROUTE advertise·probe 비인증·같은 노드 RWO·Day-2 rollback/백업은 M9–M11. 객체 저장소 세대 게시와 PG CancelRequest는 미결정.
 - 2026-12-30 방향 확정: K8s 인덱서는 같은 노드 Job + `podAffinity`(D20). sidecar와 HTTP 카탈로그 분리는 첫 출하 기본이 아니다. `/metrics`는 내부 전용(D22). M8·M8.5는 M11 이전 Gate(D18).
+- 2026-12-30 2차 점검 반영: Deployment `Recreate`와 PVC `ReadWriteOnce`, 매핑 타입 기준 파라미터 coerce, advertise fail-fast, `boltr 0.3.1`은 실행 중 같은 연결 `RESET`을 읽지 않음.
 
 ## 남은 일
 
@@ -136,7 +137,7 @@
 
 HydraDB가 광고하는 읽기 방언과 loom Hydra 대체가 요구하는 읽기를 맞추고, 현재 평가기가 깨뜨리는 결과 타입을 고친다. 쓰기는 계속 거절한다.
 
-M11 이전 출하 Gate다. 성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. `created_at` 같은 식별자가 있는 읽기 질의는 거절되지 않는다. Decimal·날짜·UUID는 문자열로 뭉개지지 않고, `collect()`는 리스트를 반환한다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
+M11 이전 출하 Gate다. 성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. `created_at` 같은 식별자가 있는 읽기 질의는 거절되지 않는다. Decimal·날짜·UUID는 문자열로 뭉개지지 않고, `collect()`는 리스트를 반환한다. Bolt 문자열 UUID·Decimal 파라미터는 매핑 컬럼 타입으로 coerce되어 Postgres 비교가 실패하지 않는다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
 
 - [ ] D12: 스키마 발견은 `/api/meta`·세대 `mapping.json`. Hydra 인트로스펙트 Cypher 비채택
 - [ ] `UNION` / `UNION ALL`: 읽기만, 팔 열 이름 동일, 혼합·중첩 거절
@@ -144,6 +145,7 @@ M11 이전 출하 Gate다. 성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`
 - [ ] `WHERE` `CONTAINS`, `ENDS WITH`
 - [ ] 쓰기 거절은 파서만 한다. `reject_writes`의 부분 문자열 검사는 제거한다
 - [ ] 평가 값은 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다. Bolt 문자열 파라미터는 내용만으로 Decimal/UUID로 바꾸지 않는다
+- [ ] 바인딩 후 매핑 `table.columns[].type`으로, 해당 컬럼과 비교·수화되는 문자열 파라미터만 Uuid·Decimal·Date·Timestamp·Timestamptz로 coerce한다. Postgres `uuid = text`를 내지 않는다
 - [ ] `WITH DISTINCT`·`DISTINCT`·암시적 그룹은 값 동등 비교와 해시 그룹으로 한다. `HashMap` Debug 문자열 비교를 쓰지 않는다
 - [ ] 쉼표로 이은 `MATCH` 패턴은 이후. M8 성공 조건 아님
 - [x] D13: reachability와 Hydra/Neo4j trail 차이를 ARCHITECTURE에 기록. 소비자 어댑터 전제는 착수 때 맞춘다
@@ -158,7 +160,7 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 - [ ] D18: `GenerationStore`가 타깃별 `Arc<PinnedGeneration>`을 캐시하고 `current` 변경을 감지한다. 질의마다 전체 파일 체크섬·재로드·역방향 재전치를 하지 않는다
 - [ ] 엔진은 고유 키를 모아 `hydrate_by_keys` 청크로 수화한다. 키만 반환하고 잔여 필터가 없으면 타깃 수화를 생략한다
 - [ ] 구세대 키가 타깃에서 없으면 해당 결과 행을 제외하고 경고·카운터를 남긴다. 빈 속성 맵의 유령 행을 내지 않는다
-- [ ] Postgres 단일 키 수화 `= ANY($1)`는 Int·String뿐 아니라 Uuid·Decimal·Date·Timestamp도 받는다
+- [ ] Postgres 단일 키 수화 `= ANY($1)`는 Int·String뿐 아니라 Uuid·Decimal·Date·Timestamp·Timestamptz도 받는다
 - [ ] `stream_view_columns`는 `fetch()`로 행을 흘린다. `fetch_all()`로 전체를 올린 뒤 stream으로 감싸지 않는다
 - [ ] 인덱서 노드 키는 정렬된 한 벌만 유지한다. `seen`·`keys`·`keys.clone()`·`HashMap`으로 같은 키를 복제하지 않는다
 - [ ] `mapping.json`과 세대 디렉터리까지 `fsync`한 뒤 `current`를 바꾼다. `keys/*`·`.csc`는 현재도 파일 `sync_all`을 한다
@@ -184,15 +186,16 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 ### M10 — 상품 운영 런타임
 
-성공: 루프백이 아닌 배포에서 토큰 없이 Bolt/관리 HTTP에 붙지 못하고, TLS를 켠 공식 드라이버가 advertise 주소로 질의하며, `/readyz`가 준비 상태를 구분하고, 예산 초과·클라이언트 `RESET`이 실행 중 질의를 실패·취소한다.
+성공: 루프백이 아닌 배포에서 토큰 없이 Bolt/관리 HTTP에 붙지 못하고, TLS를 켠 공식 드라이버가 advertise 주소로 질의하며, `/readyz`가 준비 상태를 구분하고, 예산 초과는 실패하며, timeout과 다른 세션·`/health`가 CPU 질의에 막히지 않는다. `boltr 0.3.1`에서 같은 연결의 실행 중 `RESET`과 연결 종료는 `execute`가 끝난 뒤에야 읽힌다.
 
 - [ ] D15·D19: query/admin 토큰. 파일 또는 환경 변수. 로그·에러에 토큰을 넣지 않음. 루프백만 개발용 no-auth 허용. 역할마다 복수 토큰
 - [ ] D16: Bolt TLS(`boltr` `tls` feature). 인증서·키 경로 설정. 평문 `bolt://`는 루프백 개발만
 - [ ] 관리 HTTP TLS(인증서 설정 시). Host allowlist와 함께
-- [ ] `OVERGRAPH_BOLT_ADVERTISE_ADDR`는 클라이언트가 재접속할 `host:port`다. bind 주소 `0.0.0.0`을 ROUTE에 넣지 않는다
+- [ ] `OVERGRAPH_BOLT_ADVERTISE_ADDR`는 클라이언트가 재접속할 `host:port`다. bind 주소 `0.0.0.0`을 ROUTE에 넣지 않는다. Bolt listen이 루프백이 아니고 advertise가 비어 있으면 `Config::load`에서 기동을 거절한다
 - [ ] D22: `GET /health`·`GET /readyz`는 비인증. `/metrics`는 비인증·클러스터 내부 전용. 관리 HTTP가 공개되면 ops listen을 분리한다. `/api/*`는 토큰. `/metrics`는 Prometheus, 히스토그램 단위는 이름에
 - [ ] D21: `/readyz` 정책과 백그라운드 준비 검사. 종료 중이면 실패
-- [ ] Bolt `RESET`/연결 종료 시 취소 플래그를 세우고, CPU 루프가 플래그를 본다. 이미 실행 중인 Postgres SELECT의 상한은 `statement_timeout`이다. 예산 초과는 절단 성공이 아니라 실패
+- [ ] 엔진 탐색·평가 CPU 구간은 `spawn_blocking`으로 넘기거나 주기적으로 yield한다. timeout 시 취소 플래그를 세우고 CPU 루프가 본다. 이미 실행 중인 Postgres SELECT의 상한은 `statement_timeout`이다. 예산 초과는 절단 성공이 아니라 실패
+- [ ] `boltr 0.3.1` `message_loop`는 `execute().await`가 끝난 뒤에 다음 프레임을 읽는다. 같은 연결에서 실행 중 `RESET`·연결 종료로 질의를 끊는 것은 M10 성공 조건이 아니다. `execute`가 끝난 뒤 `PULL` 중의 `RESET`은 세션을 정리한다. `interrupt`는 `boltr` 0.5.1에 있고 rust-version 1.100이라 D16을 유지한다
 - [ ] SIGTERM 시 신규 수락 중단, 진행 중 질의는 상한 시간 안에 끝낸 뒤 종료
 - [ ] 구조화 로그(`tracing`). 질의 텍스트·파라미터 기본 비기록. 느린 질의는 기간·target·generation만
 - [ ] 동시 질의 상한. 타깃 풀 대기·`acquire_timeout`·Bolt `max_sessions`를 설정으로 노출
@@ -204,8 +207,8 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 - [ ] `.github/workflows/ci.yml`: `cargo fmt --all --check`, clippy, `cargo test --workspace`, `cargo deny check`, `cargo audit`. Postgres는 서비스 컨테이너. 허용 라이선스에 ELv2를 넣지 않는다
 - [ ] Dockerfile: 런타임 이미지에 `overgraph-server`와 `overgraph-indexer`. non-root
-- [ ] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서, advertise 주소, catalog `VACUUM INTO` 백업, 세대 rollback
-- [ ] D20: `deploy/k8s/base/`: replicas 1, RWO PVC, 인덱서 Job + required `podAffinity`(같은 hostname). 서버 Pod sidecar로 인덱서를 상시 두지 않는다. readiness `/readyz`, Bolt·관리·ops 포트 분리. Bolt advertise는 Service DNS. `/metrics`는 Ingress에 올리지 않는다
+- [ ] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, PVC는 `ReadWriteOnce`(`ReadWriteOncePod` 아님), Deployment `Recreate`, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서, advertise 주소, catalog `VACUUM INTO` 백업, 세대 rollback
+- [ ] D20: `deploy/k8s/base/`: replicas 1, PVC `ReadWriteOnce`, 서버 Deployment `strategy.type: Recreate`, 인덱서 Job + required `podAffinity`(같은 hostname). `ReadWriteOncePod`와 기본 `RollingUpdate`는 쓰지 않는다. 서버 Pod sidecar로 인덱서를 상시 두지 않는다. readiness `/readyz`, Bolt·관리·ops 포트 분리. Bolt advertise는 Service DNS. `/metrics`는 Ingress에 올리지 않는다
 - [ ] 카탈로그 SQLite는 서버 rw + 인덱서 RO, 같은 호스트. `PRAGMA user_version` 마이그레이션. 멀티 레플리카는 카탈로그 저장을 옮기기 전에는 하지 않음
 - [ ] README에 컨테이너 quickstart 링크. 계약 본문은 ARCHITECTURE로만 연결
 
@@ -225,3 +228,4 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 - OTLP export와 실패 질의 외부 싱크. M10 metrics 이후
 - 인덱서 관리 HTTP 매핑 스냅샷과 세대 객체 저장소 게시. 멀티 레플리카 읽기와 같이 M11 이후
 - Postgres `CancelRequest`로 실행 중 SELECT를 즉시 끊을지. M10 기본 상한은 `statement_timeout`이다
+- `boltr` 0.5 `interrupt`로 같은 연결 실행 중 `RESET`을 받을지. rust-version 1.100이라 MSRV 1.94에서는 올리지 않는다

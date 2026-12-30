@@ -50,6 +50,7 @@ cargo test -p overgraph-engine --test cypher_suite
 - `WHERE` `CONTAINS`, `ENDS WITH`.
 - `Cell`은 `TargetValue`의 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다.
 - `WITH DISTINCT`·결과 `DISTINCT`·암시적 그룹은 값 동등과 해시로 처리한다.
+- 푸시다운·수화 전에 매핑된 컬럼 `type`으로 문자열 파라미터를 coerce한다. `bolt_to_target`는 추측하지 않는다.
 - 스키마 인트로스펙트 함수(`labels`/`properties`/`type`)는 넣지 않는다. 발견은 매핑 카탈로그다.
 - `*min..max`는 계속 reachability. trail 다중도로 바꾸지 않는다.
 
@@ -59,7 +60,7 @@ cargo test -p overgraph-engine --test cypher_suite
 - 탐색이 끝난 뒤 라벨·관계별 고유 키를 모아 `hydrate_by_keys`로 수화한다. 키만 반환하고 잔여 필터가 없으면 수화를 생략한다.
 - 타깃에 없는 키의 결과 행은 제외하고 경고·카운터를 남긴다.
 - 스캔 엣지·중간 행 예산. 초과 시 실패.
-- 실행 중 취소 플래그. 서버 `RESET`이 timeout과 같이 탐색·평가 루프를 끊는다.
+- 실행 중 취소 플래그. timeout이 탐색·평가 루프를 끊는다. CPU 구간은 `spawn_blocking` 또는 주기적 yield로 tokio 워커를 비운다. `boltr 0.3.1`에서는 같은 연결의 실행 중 `RESET`·연결 종료가 엔진에 도달하지 않는다.
 
 ## 이후 (M12)
 
@@ -71,6 +72,7 @@ cargo test -p overgraph-engine --test cypher_suite
 2. **바인딩(`binder.rs`)**:
    - 라벨 생략 노드는 연결된 엣지 정의의 `from`/`to` 라벨에서 추론한다.
    - `node.key` 컬럼은 `properties`에 중복 기재되지 않아도 속성으로 조회·반환할 수 있다.
+   - 푸시다운·수화 파라미터는 view 컬럼이 가리키는 `table.columns[].type`으로 coerce한다. `uuid`/`numeric` 비교에 Bolt String을 그대로 묶지 않는다.
    - `from != to` 엣지의 `max_hops > 1` 가변 길이는 바인딩 단계에서 거절한다.
 3. **플래닝(`planner.rs`)**:
    - 인라인 키 또는 단일 변수 `AND` 조건이 있는 노드를 시작점으로 선택한다(도착점 시작이면 `EdgeIndex::reverse` `OnceLock` 전치 사용).

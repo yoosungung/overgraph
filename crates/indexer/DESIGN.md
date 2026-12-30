@@ -6,7 +6,7 @@ ETL 완료 직후 타깃 RDB에서 노드/엣지 view를 스트리밍으로 읽�
 
 - 내부 의존: `overgraph-mapping`, `overgraph-target`, `overgraph-index`.
 - 상시 서버나 공개 리스너가 없다. 카탈로그 DB는 읽기 전용으로만 연다.
-- 기본 K8s 실행은 서버와 같은 노드의 Job이다. 카탈로그·인덱스 RWO를 서버 Pod와 같이 연다. 첫 출하에서 관리 HTTP로 매핑을 받거나 서버 sidecar로 상시 두지 않는다.
+- 기본 K8s 실행은 서버와 같은 노드의 Job이다. 카탈로그·인덱스 PVC는 `ReadWriteOnce`로 서버 Pod와 같이 연다. `ReadWriteOncePod`는 같은 노드의 두 번째 Pod를 막으므로 쓰지 않는다. 첫 출하에서 관리 HTTP로 매핑을 받거나 서버 sidecar로 상시 두지 않는다.
 
 ## Commands
 

@@ -12,7 +12,7 @@
 6. **질의는 읽기 Cypher.** 입력은 읽기 OpenCypher다. `CREATE`/`MERGE`/`SET`/`DELETE`와 타깃 쓰기는 거절한다. 파서는 좁은 읽기 EBNF에 대한 **순수 Rust 수작업 재귀 하강 파서**로 작성한다. 파서가 거절한 구문은 느린 계획으로 우회하지 않는다. `*1..n` 가변 길이는 상한이 필수이며, 시맨틱은 **도달 가능 고유 정점 집합(reachability)**이다. 탐색은 인덱스를 쓰고, 속성 수화는 같은 세대가 가리키는 view SELECT로 타깃에서 읽는다. 공개 **질의** 표면의 첫 계약은 **Bolt**다. 질의 MCP는 두지 않는다. 관리 HTTP는 `/api/meta`·`/api/databases`다. 드라이버 없는 클라이언트를 위한 HTTP 질의 API는 Bolt 운영이 갖춰진 뒤의 상품 표면이며, 같은 엔진·같은 예산·같은 인증을 쓴다.
 7. **재료의 쓰임.** Cypher 부분집합·CSC·세대 게시·Bolt 세션의 **설계**는 `references/hydradb/`를, `table`/`view` 매핑·view 컴파일·카탈로그 API의 **설계**는 `references/sql-mcp/`를 본다. HydraDB 코드는 Elastic License 2.0이므로 **참고만** 하고 소스·크레이트·매직 문자열을 복사·링크하지 않는다. 구현은 다시 작성한다. Bolt 프로토콜·세션 계층은 허용 라이선스 크레이트 **`boltr 0.3.1` (MIT/Apache-2.0)**의 서버 프레임워크(`boltr::server`)를 사용하고, 백엔드(`BoltBackend`·단일 문장 읽기 TX 제약)를 자체 작성한다. SlateDB, 객체 저장소 그래프 원본, `pg_hydradb`의 인접 복사 테이블, 쓰기 경로, 분산 리스는 Overgraph의 원본이 아니다.
 8. **구현 언어는 Rust(MSRV 1.94+, `sqlx 0.9.1`·`boltr 0.3.1` 기준)다.** 타깃 클라이언트는 **sqlx**다. 테스트 타깃은 SQLite, DW 타깃은 Postgres다. `sqlx::AnyPool`은 쓰지 않고 `SqlitePool`/`PgPool`을 분리 추상한다. 매핑·인덱스 빌드·질의 수화가 같은 타깃 추상을 쓰되, 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·상한·타임아웃 수화 경로를 분리한다.
-9. **상품 운영.** 루프백이 아닌 listen은 토큰 인증을 요구한다. 토큰은 query와 admin으로 나눈다. 매핑 쓰기와 컬럼 sample은 admin이다. 배포 기본은 TLS다. 질의 예산 초과와 준비되지 않은 프로세스는 부분 성공으로 숨기지 않는다. 카탈로그 SQLite writer는 서버 하나다. 카탈로그 WAL과 인덱스 `flock`은 같은 호스트의 로컬 파일시스템에서만 쓴다. 기본 배포 레플리카는 1이고, 인덱서는 그 호스트에서 배치로 실행한다. `/metrics`는 클러스터 내부에만 연다. HydraDB 코드·SlateDB·쓰기 경로를 상품 조건으로 두지 않는다.
+9. **상품 운영.** 루프백이 아닌 listen은 토큰 인증을 요구한다. 토큰은 query와 admin으로 나눈다. 매핑 쓰기와 컬럼 sample은 admin이다. 배포 기본은 TLS다. 질의 예산 초과와 준비되지 않은 프로세스는 부분 성공으로 숨기지 않는다. 카탈로그 SQLite writer는 서버 하나다. 카탈로그 WAL과 인덱스 `flock`은 같은 호스트의 로컬 파일시스템에서만 쓴다. 기본 배포 레플리카는 1이고, 인덱서는 그 호스트에서 배치로 실행한다. 서버 볼륨 AccessMode는 `ReadWriteOnce`이고, 서버 교체는 기존 Pod를 내린 뒤 올린다. `/metrics`는 클러스터 내부에만 연다. HydraDB 코드·SlateDB·쓰기 경로를 상품 조건으로 두지 않는다.
 
 정적 필터(`scope_filter`, `default_filter`)는 **`table` 문서에만** 두고 물리 컬럼 이름을 쓴다(`view` 별도 필터 없음). 필터는 신뢰된 SQL 조각이며 새 DSL을 두지 않는다. 공용 CSC와 충돌하는 역할별 행 필터(`permission_filters`, `role`)는 첫 범위에 두지 않는다. 등록 저장 시에는 스키마와 전체 연결 그래프를 검증하고, 질의 직전에는 Cypher가 가리키는 라벨·관계·속성이 고정 세대의 `mapping.json`에 있는지 검사한다. 실패하면 거절한다.
 
@@ -109,20 +109,20 @@ read Cypher
 
 가변 길이의 정본 시맨틱은 도달 가능 **고유 정점 집합**이다. 같은 끝점에 이르는 서로 다른 경로를 여러 행으로 내지 않고, 한 경로 안에서 관계 재사용을 허용하는 trail과도 다르다.
 
-속성 조건은 인덱스 탐색 후 수화 필터이거나, 단일 변수 `AND` 조건으로 시작 정점을 view SELECT로 먼저 고른 뒤 ordinal로 바꾼다. 중간 frontier 확장 상한과 수화 키 상한을 강제한다. 수화는 결과 행마다 키 하나 SELECT가 아니라, 고유 키를 모아 방언별 청킹(`IN` / Postgres `= ANY(...)` / 복합 키 `VALUES`)으로 읽는다. 키 컬럼만 반환하고 잔여 필터가 없으면 타깃 수화를 생략한다. Postgres `ANY` 키 타입은 매핑된 키 `TargetValue`를 따른다. 타깃에 물리 자유 SQL을 호출자가 넣는 경로는 없다.
+속성 조건은 인덱스 탐색 후 수화 필터이거나, 단일 변수 `AND` 조건으로 시작 정점을 view SELECT로 먼저 고른 뒤 ordinal로 바꾼다. 중간 frontier 확장 상한과 수화 키 상한을 강제한다. 수화는 결과 행마다 키 하나 SELECT가 아니라, 고유 키를 모아 방언별 청킹(`IN` / Postgres `= ANY(...)` / 복합 키 `VALUES`)으로 읽는다. 키 컬럼만 반환하고 잔여 필터가 없으면 타깃 수화를 생략한다. Postgres `ANY` 키 타입은 매핑된 키 `TargetValue`를 따르며 Timestamptz를 포함한다. Bolt String 파라미터는 내용만으로 타입을 추측하지 않고, 바인딩 후 비교 대상 컬럼의 매핑 `type`으로만 coerce한다. 타깃에 물리 자유 SQL을 호출자가 넣는 경로는 없다.
 
 **Bolt 프로파일 (`crates/server/`):**
 - Bolt 프로토콜·핸드셰이크·세션 상태 머신은 `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `boltr::server`를 사용하고, Overgraph는 `BoltBackend`와 단일 문장 읽기 TX 제약을 구현한다.
 - Bolt 5.1–5.4(`HELLO` + `LOGON`)만 지원하고 Bolt 4.4는 제외한다.
 - 인증: 현재 구현은 개발용 no-auth다. 상품 운영(M10)은 query 토큰을 검증한다. 드라이버는 아무 username과 비밀번호 필드의 토큰을 보낸다. 루프백만 설정으로 no-auth를 허용한다. 거절된 `LOGON`은 연결을 닫는다.
 - Bolt `database` 파라미터로 `target`을 선택한다(생략 시 설정된 `default_target`, 미설정이면 거절).
-- `bolt://` 직접 연결 + 단일 노드 `ROUTE` 응답. `ROUTE` 주소는 listen 주소가 아니라 클라이언트가 재접속할 advertise `host:port`다. 읽기 전용이어도 공식 드라이버 `execute_query` 라우팅을 위해 `WRITE`/`READ`/`ROUTE`를 같은 주소로 내려준다.
+- `bolt://` 직접 연결 + 단일 노드 `ROUTE` 응답. `ROUTE` 주소는 listen 주소가 아니라 클라이언트가 재접속할 advertise `host:port`다. Bolt listen이 루프백이 아니면 advertise가 필수다. 읽기 전용이어도 공식 드라이버 `execute_query` 라우팅을 위해 `WRITE`/`READ`/`ROUTE`를 같은 주소로 내려준다.
 - 단일 문장 auto-commit 읽기 및 **단일 문장 읽기 트랜잭션(`BEGIN` → `RUN` → `PULL` → `COMMIT`, Neo4j `execute_query`/`execute_read` 호환)** 수용(두 번째 문장·쓰기 거절).
 - `PULL {n}` 청킹, `DISCARD`, 에러 시 `FAILED` → `RESET` 전까지 후속 `IGNORED` 처리는 `boltr::server` 상태 머신을 사용한다.
 - DW 타입(`NUMERIC`/`DECIMAL`, `DATE`, `TIMESTAMP`/`TIMESTAMPTZ`, `UUID`) PackStream 변환 규칙을 M6에서 고정한다. 질의 결과 경로도 이 변환을 탄다. 문자열 파라미터는 Bolt String이면 타깃 String으로 둔다.
 - 질의 예산(`max_rows`, `max_frontier`, `max_hydrate_keys`, `timeout`, M8.5부터 스캔 엣지·중간 행)을 넘기면 일부 행을 성공으로 자르지 않고 실패한다.
 - TLS: `boltr 0.3.1` `tls` feature. 인증서가 있으면 Bolt를 TLS로 연다. 클라이언트는 `bolt+s://` / `neo4j+s://`(사설 CA는 `+ssc`).
-- `RESET` 또는 클라이언트 종료는 실행 중 읽기 질의의 취소 플래그를 세운다. CPU 탐색·평가는 그 플래그를 본다. 이미 서버에서 도는 Postgres SELECT의 상한은 `statement_timeout`이다.
+- 질의 timeout은 실행 중 읽기 질의의 취소 플래그를 세운다. CPU 탐색·평가는 tokio 워커를 막지 않게 넘기고 그 플래그를 본다. 이미 서버에서 도는 Postgres SELECT의 상한은 `statement_timeout`이다. `boltr 0.3.1`은 `execute`가 끝난 뒤에야 같은 연결의 `RESET`과 연결 종료를 읽는다. `execute` 이후 `PULL` 단계의 `RESET`은 세션 정리에 쓴다.
 
 **운영 HTTP (M10에서 고정):**
 - Bolt 질의 포트, 관리 HTTP 포트, (M12) 질의 HTTP 포트를 분리한다. 관리 HTTP가 Ingress로 공개되면 ops listen을 추가로 둔다.
@@ -130,7 +130,7 @@ read Cypher
 - `GET /readyz`: 토큰 없음. `/health`와 같은 listen. 카탈로그 오픈과 `default_target`(없으면 구성된 타깃)의 풀·게시 세대가 가능할 때만 성공. 다른 타깃 장애만으로 실패하지 않는다. 종료 중이면 실패. 본문보다 상태 코드가 정본이다. probe는 백그라운드 검사 결과를 본다.
 - `GET /metrics`: 토큰 없음. 클러스터 내부 전용. 기본은 관리 포트이되 Ingress에 올리지 않는다. 관리 포트가 공개되면 ops listen에만 둔다. Prometheus. 히스토그램 단위는 메트릭 이름에 둔다. `index_memory_bytes`·`generation_age_seconds`를 포함한다.
 - `/api/meta` 쓰기와 column sample은 admin 토큰이다. `/api/meta`·`/api/databases` 조회는 query 또는 admin 토큰이다. 질의 HTTP는 query 토큰이다. 루프백 개발만 예외를 설정으로 연다.
-- 카탈로그 SQLite는 서버만 쓰고 인덱서는 같은 호스트에서 읽기 전용이다. 기본 K8s 인덱서 실행은 서버와 같은 노드의 Job이다. 기본 배포는 레플리카 1.
+- 카탈로그 SQLite는 서버만 쓰고 인덱서는 같은 호스트에서 읽기 전용이다. 기본 K8s 인덱서 실행은 서버와 같은 노드의 Job이다. 기본 배포는 레플리카 1이다. 서버 볼륨은 `ReadWriteOnce`이고, 서버 Deployment 교체는 기존 Pod를 내린 뒤 올린다.
 
 **HTTP 질의 API (M12):**
 - `POST /v1/graphs/{target}/query` JSON `{ query, parameters? }`. 응답은 열 이름과 행, 또는 오류 `{code,message}`.

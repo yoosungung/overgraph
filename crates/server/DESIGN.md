@@ -58,7 +58,7 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
   - `ROUTE`: 단일 노드 라우팅 테이블. 현재 구현은 listen `local_addr()`를 넣고 `WRITE`/`READ`/`ROUTE`를 반환한다. M10 advertise 주소는 설정 `OVERGRAPH_BOLT_ADVERTISE_ADDR`(`host:port`)다. `0.0.0.0` bind 주소를 광고하지 않는다. `WRITE` 역할은 서버가 쓰기를 받아서가 아니라, 공식 드라이버 `execute_query`가 라우팅 테이블에서 WRITE 엔드포인트를 찾기 때문에 같은 읽기 주소를 내려준다.
   - `database` 파라미터로 `target`을 선택한다(생략 시 `default_target`, 미설정 또는 미등록 타깃이면 실패 응답).
   - Auto-commit 읽기 및 단일 문장 읽기 트랜잭션(Neo4j `execute_query`/`execute_read` 호환): `BEGIN` → `RUN`(1회) → `COMMIT`. 같은 TX 내 두 번째 `RUN`과 쓰기 Cypher 요청은 거절한다.
-- **값 변환(`values.rs`)**: `target_to_bolt`는 Decimal 문자열, Uuid 문자열, Date/Timestamp/Timestamptz temporal을 구현하지만, 현재 질의 결과 경로는 `cell_to_bolt`만 호출한다. 엔진 `Cell`이 DW 타입을 문자열로 낮추기 때문이다. M8에서 결과 값이 `target_to_bolt` 규칙을 타게 한다. `bolt_to_target`는 Bolt String을 타깃 String으로 둔다. 현재 `"1.0"`처럼 점이 있고 숫자로 파싱되면 Decimal로 바꾸는 동작은 M8에서 제거한다.
+- **값 변환(`values.rs`)**: `target_to_bolt`는 Decimal 문자열, Uuid 문자열, Date/Timestamp/Timestamptz temporal을 구현하지만, 현재 질의 결과 경로는 `cell_to_bolt`만 호출한다. 엔진 `Cell`이 DW 타입을 문자열로 낮추기 때문이다. M8에서 결과 값이 `target_to_bolt` 규칙을 타게 한다. `bolt_to_target`는 Bolt String을 타깃 String으로 둔다. 현재 `"1.0"`처럼 점이 있고 숫자로 파싱되면 Decimal로 바꾸는 동작은 M8에서 제거한다. Bolt 5.1–5.4에는 native UUID가 없어 공식 드라이버가 UUID·Decimal을 문자열로 보낼 수 있다. 그 변환은 서버가 추측하지 않고, 엔진이 매핑 컬럼 `type`을 보고 coerce한다.
 
 ## HTTP 관리 API (`src/http/`)
 
@@ -76,9 +76,9 @@ M9–M12에서 코드를 넣기 전에 이 절을 구현 설계로 옮긴다. �
 - **M9 Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`.
 - **M9 오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. 현재 introspect 실패는 일반 `internal error`다.
 - **M10 인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
-- **M10 advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소.
+- **M10 advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소. Bolt listen이 루프백이 아니고 advertise가 없으면 `Config::load`가 실패한다.
 - **M10 운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 빼며, 관리 HTTP를 Ingress에 올릴 때 이 분리를 켠다. `/readyz`는 카탈로그와 default target 풀·`current` 세대. 준비 상태는 백그라운드에서 갱신한다.
-- **M10 취소**: `RESET`은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인한다. Postgres는 `statement_timeout`이 서버 측 상한이다.
+- **M10 취소**: timeout은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인하고, CPU 구간은 `spawn_blocking` 또는 yield로 넘긴다. Postgres는 `statement_timeout`이 서버 측 상한이다. `boltr 0.3.1` `connection.rs`는 `handle_run`에서 `execute().await`가 끝난 뒤에야 다음 메시지를 읽으므로, 같은 연결의 실행 중 `RESET`과 연결 종료는 `reset_session`을 호출하지 않는다. `execute` 이후 `PULL` 중의 `RESET`과 그다음 `reset_session`은 세션 정리에 쓴다.
 - **M10 수명**: SIGTERM → `/readyz` 실패 → 신규 Bolt 거절 → 진행 질의 대기 상한 → 종료.
 - **M10 관측**: `tracing` JSON 또는 텍스트. 토큰·DSN·질의 파라미터를 기본 필드에 넣지 않음. `/metrics`에 인덱스 메모리와 세대 나이를 둔다.
 - **M12**: 별도 listen의 HTTP 질의 라우터. query 토큰. Bolt 백엔드와 같은 `Engine::execute`.
