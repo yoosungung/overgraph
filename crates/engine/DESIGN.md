@@ -12,6 +12,7 @@ Bolt 비종속 읽기 Cypher 실행 라이브러리 내부 설계. 컴포넌트 
 ```bash
 cargo test -p overgraph-engine
 cargo test -p overgraph-engine --test m7
+cargo test -p overgraph-engine --test m8
 cargo test -p overgraph-engine --test cypher_suite
 ```
 
@@ -37,20 +38,14 @@ cargo test -p overgraph-engine --test cypher_suite
   - `OPTIONAL MATCH`: 앞선 `MATCH` 행을 유지하고 실패한 패턴 변수는 null.
   - `UNWIND $list AS alias`: 리스트·맵 파라미터를 행으로 펼친 뒤 `alias.field`로 바인드.
   - `WITH`: `<var>.<prop>` 또는 이전 WITH 별칭 프로젝션, 선택 `WHERE`. `WHERE`는 WITH가 만든 별칭(`id = 1`)을 참조할 수 있다.
-  - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `IN`, `IS [NOT] NULL`.
-  - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`). 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키다.
+  - `WHERE`: `AND`/`OR`/`NOT`, 비교(`=`, `<>`, `<`, `>`, `<=`, `>=`), `STARTS WITH`, `ENDS WITH`, `CONTAINS`, `IN`, `IS [NOT] NULL`.
+  - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `count(DISTINCT)`, `sum`, `avg`, `min`, `max`, `collect`). 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키다.
+  - `UNION` / `UNION ALL`: 읽기 팔만. 팔 열 이름이 같아야 하고, `UNION`과 `UNION ALL` 혼합은 거절한다. `UNION`은 중복 행을 제거한다.
   - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라·리스트·맵 파라미터 `$name`.
-- 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장, `UNION`, `CALL`, `WITH *`.
-- 현재 구현은 파서 전에 `reject_writes`가 질의 문자열에서 `CREATE` 등 부분 문자열을 찾는다. `created_at`·`is_deleted`가 오탐된다. M8에서 이 검사를 제거하고 파서 거절만 남긴다.
-
-## 이후 (M8)
-
-- `UNION` / `UNION ALL` 파서·실행. 팔마다 독립 실행 후 열 이름 일치 검사. `UNION`은 중복 행 제거.
-- `count(DISTINCT …)`, `min`, `max` 평가.
-- `WHERE` `CONTAINS`, `ENDS WITH`.
-- `Cell`은 `TargetValue`의 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다.
-- `WITH DISTINCT`·결과 `DISTINCT`·암시적 그룹은 값 동등과 해시로 처리한다.
-- 푸시다운·수화 전에 매핑된 컬럼 `type`으로 문자열 파라미터를 coerce한다. `bolt_to_target`는 추측하지 않는다.
+- 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장, `CALL`, `WITH *`. 쓰기 거절은 파서만 한다. `created_at`·`is_deleted` 같은 식별자는 거절하지 않는다.
+- `Cell`은 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다.
+- 푸시다운·수화 값은 매핑 `table.columns[].type`으로 coerce한다. `bolt_to_target`는 문자열 내용을 보고 타입을 추측하지 않는다.
+- `WITH DISTINCT`·결과 `DISTINCT`·암시적 그룹·`UNION` 중복 제거는 값 동등과 해시로 처리한다.
 - 스키마 인트로스펙트 함수(`labels`/`properties`/`type`)는 넣지 않는다. 발견은 매핑 카탈로그다.
 - `*min..max`는 계속 reachability. trail 다중도로 바꾸지 않는다.
 

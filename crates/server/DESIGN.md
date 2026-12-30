@@ -58,7 +58,7 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
   - `ROUTE`: 단일 노드 라우팅 테이블. 현재 구현은 listen `local_addr()`를 넣고 `WRITE`/`READ`/`ROUTE`를 반환한다. M10 advertise 주소는 설정 `OVERGRAPH_BOLT_ADVERTISE_ADDR`(`host:port`)다. `0.0.0.0` bind 주소를 광고하지 않는다. `WRITE` 역할은 서버가 쓰기를 받아서가 아니라, 공식 드라이버 `execute_query`가 라우팅 테이블에서 WRITE 엔드포인트를 찾기 때문에 같은 읽기 주소를 내려준다.
   - `database` 파라미터로 `target`을 선택한다(생략 시 `default_target`, 미설정 또는 미등록 타깃이면 실패 응답).
   - Auto-commit 읽기 및 단일 문장 읽기 트랜잭션(Neo4j `execute_query`/`execute_read` 호환): `BEGIN` → `RUN`(1회) → `COMMIT`. 같은 TX 내 두 번째 `RUN`과 쓰기 Cypher 요청은 거절한다.
-- **값 변환(`values.rs`)**: `target_to_bolt`는 Decimal 문자열, Uuid 문자열, Date/Timestamp/Timestamptz temporal을 구현하지만, 현재 질의 결과 경로는 `cell_to_bolt`만 호출한다. 엔진 `Cell`이 DW 타입을 문자열로 낮추기 때문이다. M8에서 결과 값이 `target_to_bolt` 규칙을 타게 한다. `bolt_to_target`는 Bolt String을 타깃 String으로 둔다. 현재 `"1.0"`처럼 점이 있고 숫자로 파싱되면 Decimal로 바꾸는 동작은 M8에서 제거한다. Bolt 5.1–5.4에는 native UUID가 없어 공식 드라이버가 UUID·Decimal을 문자열로 보낼 수 있다. 그 변환은 서버가 추측하지 않고, 엔진이 매핑 컬럼 `type`을 보고 coerce한다.
+- **값 변환(`values.rs`)**: 질의 결과 `cell_to_bolt`는 Decimal·Uuid 문자열과 Date/Timestamp/Timestamptz temporal, `collect()` 리스트를 `target_to_bolt`와 같은 규칙으로 보낸다. `bolt_to_target`는 Bolt String을 타깃 String으로 둔다. Bolt 5.1–5.4에는 native UUID가 없어 공식 드라이버가 UUID·Decimal을 문자열로 보낼 수 있다. 그 변환은 서버가 추측하지 않고, 엔진이 매핑 컬럼 `type`을 보고 coerce한다.
 
 ## HTTP 관리 API (`src/http/`)
 

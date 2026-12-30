@@ -37,24 +37,37 @@ fn decode_sqlite_cell(row: &SqliteRow, i: usize) -> Result<TargetValue, TargetEr
             TargetValue::Bool,
         ));
     }
-    if let Ok(Some(s)) = row.try_get::<Option<String>, _>(i) {
-        if let Ok(v) = s.parse::<Decimal>() {
-            if type_name.contains("NUM") || type_name.contains("DEC") {
+    if type_name.contains("NUM") || type_name.contains("DEC") {
+        if let Ok(Some(s)) = row.try_get::<Option<String>, _>(i) {
+            if let Ok(v) = s.parse::<Decimal>() {
+                return Ok(TargetValue::Decimal(v));
+            }
+        }
+        if let Ok(Some(n)) = row.try_get::<Option<f64>, _>(i) {
+            if let Ok(v) = Decimal::try_from(n) {
                 return Ok(TargetValue::Decimal(v));
             }
         }
     }
-    if let Ok(Some(v)) = row.try_get::<Option<Uuid>, _>(i) {
-        return Ok(TargetValue::Uuid(v));
+    if type_name.contains("UUID") {
+        if let Ok(Some(v)) = row.try_get::<Option<Uuid>, _>(i) {
+            return Ok(TargetValue::Uuid(v));
+        }
     }
-    if let Ok(Some(v)) = row.try_get::<Option<NaiveDate>, _>(i) {
-        return Ok(TargetValue::Date(v));
+    if type_name.contains("DATE") && !type_name.contains("TIME") {
+        if let Ok(Some(v)) = row.try_get::<Option<NaiveDate>, _>(i) {
+            return Ok(TargetValue::Date(v));
+        }
     }
-    if let Ok(Some(v)) = row.try_get::<Option<NaiveDateTime>, _>(i) {
-        return Ok(TargetValue::Timestamp(v));
-    }
-    if let Ok(Some(v)) = row.try_get::<Option<DateTime<Utc>>, _>(i) {
-        return Ok(TargetValue::Timestamptz(v));
+    if type_name.contains("TIMESTAMP") || type_name.contains("DATETIME") {
+        if type_name.contains("TZ") || type_name.contains("ZONE") {
+            if let Ok(Some(v)) = row.try_get::<Option<DateTime<Utc>>, _>(i) {
+                return Ok(TargetValue::Timestamptz(v));
+            }
+        }
+        if let Ok(Some(v)) = row.try_get::<Option<NaiveDateTime>, _>(i) {
+            return Ok(TargetValue::Timestamp(v));
+        }
     }
     if let Ok(v) = row.try_get::<Option<f64>, _>(i) {
         return Ok(match v {

@@ -175,9 +175,8 @@ async fn relationship_inline_properties_filter_edges() {
         )
         .await
         .unwrap();
-    assert_eq!(
-        out.rows,
-        vec![vec![Cell::String("12.50".into())]],
-        "{out:?}"
-    );
+    match &out.rows[0][0] {
+        Cell::Decimal(d) => assert_eq!(d.to_string(), "12.50", "{out:?}"),
+        other => panic!("amount must stay Decimal, got {other:?} in {out:?}"),
+    }
 }

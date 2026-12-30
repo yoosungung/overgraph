@@ -46,3 +46,18 @@ fn packstream_dw_types() {
     let round = bolt_to_target(&boltr::types::BoltValue::Integer(7)).unwrap();
     assert_eq!(round, TargetValue::Int(7));
 }
+
+#[test]
+fn bolt_string_params_are_not_guessed_as_decimal_or_uuid() {
+    let decimalish = bolt_to_target(&boltr::types::BoltValue::String("1.0".into())).unwrap();
+    assert_eq!(decimalish, TargetValue::String("1.0".into()));
+
+    let uuidish = bolt_to_target(&boltr::types::BoltValue::String(
+        "550e8400-e29b-41d4-a716-446655440000".into(),
+    ))
+    .unwrap();
+    assert_eq!(
+        uuidish,
+        TargetValue::String("550e8400-e29b-41d4-a716-446655440000".into())
+    );
+}

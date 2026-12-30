@@ -139,17 +139,17 @@ HydraDB가 광고하는 읽기 방언과 loom Hydra 대체가 요구하는 읽�
 
 M11 이전 출하 Gate다. 성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. `created_at` 같은 식별자가 있는 읽기 질의는 거절되지 않는다. Decimal·날짜·UUID는 문자열로 뭉개지지 않고, `collect()`는 리스트를 반환한다. Bolt 문자열 UUID·Decimal 파라미터는 매핑 컬럼 타입으로 coerce되어 Postgres 비교가 실패하지 않는다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
 
-- [ ] D12: 스키마 발견은 `/api/meta`·세대 `mapping.json`. Hydra 인트로스펙트 Cypher 비채택
-- [ ] `UNION` / `UNION ALL`: 읽기만, 팔 열 이름 동일, 혼합·중첩 거절
-- [ ] 집계 `count(DISTINCT)`, `min`, `max`. Hydra legacy에 없어도 상품·loom fragment가 요구한다
-- [ ] `WHERE` `CONTAINS`, `ENDS WITH`
-- [ ] 쓰기 거절은 파서만 한다. `reject_writes`의 부분 문자열 검사는 제거한다
-- [ ] 평가 값은 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다. Bolt 문자열 파라미터는 내용만으로 Decimal/UUID로 바꾸지 않는다
-- [ ] 바인딩 후 매핑 `table.columns[].type`으로, 해당 컬럼과 비교·수화되는 문자열 파라미터만 Uuid·Decimal·Date·Timestamp·Timestamptz로 coerce한다. Postgres `uuid = text`를 내지 않는다
-- [ ] `WITH DISTINCT`·`DISTINCT`·암시적 그룹은 값 동등 비교와 해시 그룹으로 한다. `HashMap` Debug 문자열 비교를 쓰지 않는다
+- [x] D12: 스키마 발견은 `/api/meta`·세대 `mapping.json`. Hydra 인트로스펙트 Cypher 비채택
+- [x] `UNION` / `UNION ALL`: 읽기만, 팔 열 이름 동일, 혼합·중첩 거절
+- [x] 집계 `count(DISTINCT)`, `min`, `max`. Hydra legacy에 없어도 상품·loom fragment가 요구한다
+- [x] `WHERE` `CONTAINS`, `ENDS WITH`
+- [x] 쓰기 거절은 파서만 한다. `reject_writes`의 부분 문자열 검사는 제거한다
+- [x] 평가 값은 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다. Bolt 문자열 파라미터는 내용만으로 Decimal/UUID로 바꾸지 않는다
+- [x] 바인딩 후 매핑 `table.columns[].type`으로, 해당 컬럼과 비교·수화되는 문자열 파라미터만 Uuid·Decimal·Date·Timestamp·Timestamptz로 coerce한다. Postgres `uuid = text`를 내지 않는다
+- [x] `WITH DISTINCT`·`DISTINCT`·암시적 그룹은 값 동등 비교와 해시 그룹으로 한다. `HashMap` Debug 문자열 비교를 쓰지 않는다
 - [ ] 쉼표로 이은 `MATCH` 패턴은 이후. M8 성공 조건 아님
 - [x] D13: reachability와 Hydra/Neo4j trail 차이를 ARCHITECTURE에 기록. 소비자 어댑터 전제는 착수 때 맞춘다
-- [ ] 쓰기 Cypher·WAL overlay·`hydradb.*` 복사 테이블은 계속 거절
+- [x] 쓰기 Cypher·WAL overlay·`hydradb.*` 복사 테이블은 계속 거절
 
 ### M8.5 — 엔진·인덱서 프로덕션 하드닝
 

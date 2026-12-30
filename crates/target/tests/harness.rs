@@ -170,6 +170,48 @@ async fn sqlite_decodes_numeric_text() {
 }
 
 #[tokio::test]
+async fn sqlite_numeric_column_is_not_julian_datetime() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("num.db");
+    let url = format!("sqlite://{}?mode=rwc", path.display());
+    let pool = SqlitePoolOptions::new().connect(&url).await.unwrap();
+    sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, amount NUMERIC NOT NULL)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO t VALUES (1, 12.50)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    let tpool = TargetPool::connect_sqlite_readonly(&path).await.unwrap();
+    let docs = vec![
+        json!({
+            "kind": "table", "name": "t", "target": "dw", "db": "dw", "schema": "main", "table": "t",
+            "columns": [{"name": "id", "type": "integer", "nullable": false}, {"name": "amount", "type": "numeric", "nullable": false}],
+            "pk": ["id"], "fk": [], "scope_filter": null, "default_filter": null
+        }),
+        json!({
+            "kind": "view", "name": "t", "target": "dw", "combine": "join",
+            "sources": [{"kind": "table", "table": "t"}], "joins": [],
+            "columns": [
+                {"name": "id", "mappings": [{"source": "t", "column": "id"}]},
+                {"name": "amount", "mappings": [{"source": "t", "column": "amount"}]}
+            ]
+        }),
+    ];
+    let mut stream = stream_view_columns(&tpool, &docs, "t", &["id".into(), "amount".into()])
+        .await
+        .unwrap();
+    let row = stream.next().await.unwrap().unwrap();
+    match &row[1] {
+        TargetValue::Decimal(v) => assert_eq!(v.to_string(), "12.50"),
+        TargetValue::Float(v) => assert!((*v - 12.50).abs() < 1e-9),
+        other => panic!("NUMERIC must not decode as datetime, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn postgres_harness_when_configured() {
     let Ok(url) = std::env::var("OVERGRAPH_TEST_PG_URL") else {
         return;

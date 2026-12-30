@@ -43,7 +43,7 @@ cargo test -p overgraph-target --test introspect
 - `Timestamptz(DateTime<Utc>)`
 - `Uuid(Uuid)`
 
-SQLite의 날짜/UUID/DECIMAL 텍스트 컬럼은 매핑의 `table.columns[].type` 힌트를 참조하거나 원형(`String`/`Int`/`Float`)을 유지해 디코딩한다.
+SQLite 디코더는 선언 타입이 날짜·시각·UUID·NUMERIC일 때만 해당 타입으로 읽고, NUMERIC 실수 값을 Julian datetime으로 해석하지 않는다. 텍스트로 남은 날짜/UUID/DECIMAL은 엔진이 매핑 `table.columns[].type`으로 coerce한다.
 
 ## `view → SELECT` 컴파일 (`compile.rs`)
 

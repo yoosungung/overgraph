@@ -12,9 +12,12 @@ use serde_json::Value;
 
 pub use error::EngineError;
 pub use eval::Cell;
-pub use parser::parse;
+pub use parser::{parse, Statement};
 
-use eval::{filter_rows, project, Row};
+use eval::{
+    cell_to_target, coerce_target_value, distinct_cell_rows, distinct_mapped_rows, filter_rows,
+    project, Row,
+};
 use parser::{CmpOp, Dir, Expr, Lit, MatchClause, NodePat, Pattern, Query, ReturnItem};
 
 #[derive(Clone, Debug)]
@@ -75,10 +78,13 @@ impl Engine {
         cypher: &str,
         params: HashMap<String, TargetValue>,
     ) -> Result<QueryOutput, EngineError> {
-        reject_writes(cypher)?;
-        let query = parse(cypher)?;
+        let stmt = parse(cypher)?;
         let pinned = pin_current(&self.index_root, target)?;
-        let out = execute_pattern(&self.pool, &pinned, &query, &params, &self.limits).await?;
+        let out = if stmt.arms.len() == 1 {
+            execute_pattern(&self.pool, &pinned, &stmt.arms[0], &params, &self.limits).await?
+        } else {
+            execute_union(&self.pool, &pinned, &stmt, &params, &self.limits).await?
+        };
         if out.rows.len() > self.limits.max_rows {
             return Err(EngineError::Execute("row limit exceeded".into()));
         }
@@ -86,14 +92,35 @@ impl Engine {
     }
 }
 
-fn reject_writes(cypher: &str) -> Result<(), EngineError> {
-    let u = cypher.to_ascii_uppercase();
-    for kw in ["CREATE", "MERGE", " SET ", "DELETE", "REMOVE"] {
-        if u.contains(kw) || u.starts_with(kw.trim()) {
-            return Err(EngineError::Parse("write clauses are rejected".into()));
+async fn execute_union(
+    pool: &TargetPool,
+    pinned: &Arc<PinnedGeneration>,
+    stmt: &parser::Statement,
+    params: &HashMap<String, TargetValue>,
+    limits: &Limits,
+) -> Result<QueryOutput, EngineError> {
+    let mut columns: Option<Vec<String>> = None;
+    let mut rows = Vec::new();
+    for arm in &stmt.arms {
+        let out = execute_pattern(pool, pinned, arm, params, limits).await?;
+        match &columns {
+            Some(expected) if expected != &out.columns => {
+                return Err(EngineError::Execute(
+                    "UNION arms must return the same column names".into(),
+                ));
+            }
+            None => columns = Some(out.columns.clone()),
+            _ => {}
         }
+        rows.extend(out.rows);
     }
-    Ok(())
+    if !stmt.union_all {
+        rows = distinct_cell_rows(rows);
+    }
+    Ok(QueryOutput {
+        columns: columns.unwrap_or_default(),
+        rows,
+    })
 }
 
 async fn execute_pattern(
@@ -329,6 +356,7 @@ async fn hydrate_node(
             }
         }
     }
+    let key_vals = coerce_key_vals(&pinned.mapping, view, key_cols, key_vals);
     let rows = hydrate_by_keys(
         pool,
         &pinned.mapping,
@@ -342,7 +370,10 @@ async fn hydrate_node(
     let mut map = HashMap::new();
     if let Some(r) = rows.first() {
         for (i, c) in cols.iter().enumerate() {
-            map.insert(c.clone(), Cell::from(r[i].clone()));
+            map.insert(
+                c.clone(),
+                hydrated_cell(&pinned.mapping, view, c, r[i].clone()),
+            );
         }
     }
     Ok(map)
@@ -376,6 +407,7 @@ async fn hydrate_edge(
             }
         }
     }
+    let key_vals = coerce_key_vals(&pinned.mapping, view, &key_cols, key_vals);
     let rows = hydrate_by_keys(
         pool,
         &pinned.mapping,
@@ -388,7 +420,10 @@ async fn hydrate_edge(
     .await?;
     if let Some(r) = rows.first() {
         for (i, c) in cols.iter().enumerate() {
-            map.insert(c.clone(), Cell::from(r[i].clone()));
+            map.insert(
+                c.clone(),
+                hydrated_cell(&pinned.mapping, view, c, r[i].clone()),
+            );
         }
     }
     Ok(map)
@@ -745,13 +780,56 @@ fn expr_value(
     }
 }
 
-fn cell_to_target(cell: Cell) -> TargetValue {
-    match cell {
-        Cell::Null => TargetValue::Null,
-        Cell::Bool(v) => TargetValue::Bool(v),
-        Cell::Int(v) => TargetValue::Int(v),
-        Cell::Float(v) => TargetValue::Float(v),
-        Cell::String(v) => TargetValue::String(v),
+fn mapped_column_type(docs: &[Value], view: &str, column: &str) -> Option<String> {
+    let view_doc = docs
+        .iter()
+        .find(|d| d["kind"] == "view" && d["name"] == view)?;
+    let mapping = view_doc["columns"]
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == column)?;
+    let source = mapping["mappings"].as_array()?.first()?;
+    let table_name = source["source"].as_str()?;
+    let phys = source["column"].as_str()?;
+    let table = docs
+        .iter()
+        .find(|d| d["kind"] == "table" && d["name"] == table_name)?;
+    table["columns"]
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == phys)?["type"]
+        .as_str()
+        .map(str::to_string)
+}
+
+fn hydrated_cell(docs: &[Value], view: &str, column: &str, value: TargetValue) -> Cell {
+    match mapped_column_type(docs, view, column) {
+        Some(ty) => Cell::from(coerce_target_value(value, &ty)),
+        None => Cell::from(value),
+    }
+}
+
+fn coerce_key_vals(
+    docs: &[Value],
+    view: &str,
+    key_cols: &[String],
+    key_vals: Vec<TargetValue>,
+) -> Vec<TargetValue> {
+    key_cols
+        .iter()
+        .zip(key_vals)
+        .map(|(col, val)| match mapped_column_type(docs, view, col) {
+            Some(ty) => coerce_target_value(val, &ty),
+            None => val,
+        })
+        .collect()
+}
+
+fn coerce_filters(docs: &[Value], view: &str, filters: &mut [(String, TargetValue)]) {
+    for (col, val) in filters {
+        if let Some(ty) = mapped_column_type(docs, view, col) {
+            *val = coerce_target_value(val.clone(), &ty);
+        }
     }
 }
 
@@ -782,7 +860,9 @@ async fn candidate_ordinals(
         return Ok((0..table.len() as u32).collect());
     }
     let view = node["view"].as_str().unwrap();
-    let keys = select_start_keys(pool, &pinned.mapping, view, key_cols, filters, max_keys).await?;
+    let mut filters = filters.to_vec();
+    coerce_filters(&pinned.mapping, view, &mut filters);
+    let keys = select_start_keys(pool, &pinned.mapping, view, key_cols, &filters, max_keys).await?;
     let mut ords = Vec::new();
     for key in keys {
         let encoded = encode_key(&key)?;
@@ -1195,7 +1275,45 @@ fn bound_ordinal(
         key_vals.push(cell_to_target(cell.clone()));
     }
     let encoded = encode_key(&key_vals)?;
+    if let Some(ord) = table.ordinal(&encoded) {
+        return Ok(Some(ord));
+    }
+    let as_text: Vec<TargetValue> = key_vals
+        .iter()
+        .map(|v| match v.as_key_string() {
+            Some(s) => TargetValue::String(s),
+            None => v.clone(),
+        })
+        .collect();
+    let encoded = encode_key(&as_text)?;
     Ok(table.ordinal(&encoded))
+}
+
+fn target_eq(got: &TargetValue, want: &TargetValue) -> bool {
+    if got == want {
+        return true;
+    }
+    match (got, want) {
+        (TargetValue::Uuid(_), TargetValue::String(_)) => {
+            coerce_target_value(want.clone(), "uuid") == *got
+        }
+        (TargetValue::String(_), TargetValue::Uuid(_)) => {
+            coerce_target_value(got.clone(), "uuid") == *want
+        }
+        (TargetValue::Decimal(_), TargetValue::String(_)) => {
+            coerce_target_value(want.clone(), "numeric") == *got
+        }
+        (TargetValue::Date(_), TargetValue::String(_)) => {
+            coerce_target_value(want.clone(), "date") == *got
+        }
+        (TargetValue::Timestamp(_), TargetValue::String(_)) => {
+            coerce_target_value(want.clone(), "timestamp") == *got
+        }
+        (TargetValue::Timestamptz(_), TargetValue::String(_)) => {
+            coerce_target_value(want.clone(), "timestamptz") == *got
+        }
+        _ => false,
+    }
 }
 
 fn props_match(hydrated: &HashMap<String, Cell>, filters: &[(String, TargetValue)]) -> bool {
@@ -1205,7 +1323,7 @@ fn props_match(hydrated: &HashMap<String, Cell>, filters: &[(String, TargetValue
             .cloned()
             .map(cell_to_target)
             .unwrap_or(TargetValue::Null);
-        if &got != want {
+        if !target_eq(&got, want) {
             return false;
         }
     }
@@ -1225,7 +1343,7 @@ fn rel_props_match(
             .cloned()
             .map(cell_to_target)
             .unwrap_or(TargetValue::Null);
-        if got != want {
+        if !target_eq(&got, &want) {
             return Ok(false);
         }
     }
@@ -1273,18 +1391,7 @@ fn apply_with(
         out.push(next);
     }
     if with.distinct {
-        let mut seen = Vec::new();
-        out.retain(|r| {
-            if seen
-                .iter()
-                .any(|s: &Row| format!("{:?}", s.vars) == format!("{:?}", r.vars))
-            {
-                false
-            } else {
-                seen.push(r.clone());
-                true
-            }
-        });
+        out = distinct_mapped_rows(out);
     }
     if let Some(expr) = &with.where_clause {
         out = filter_rows(out, expr, params)?;

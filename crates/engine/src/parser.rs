@@ -66,6 +66,14 @@ pub enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    EndsWith {
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Contains {
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
     In {
         left: Box<Expr>,
         list: Vec<Expr>,
@@ -126,8 +134,11 @@ pub struct WithClause {
 #[derive(Debug, Clone, Copy)]
 pub enum AggFunc {
     Count,
+    CountDistinct,
     Sum,
     Avg,
+    Min,
+    Max,
     Collect,
 }
 
@@ -152,13 +163,66 @@ pub struct Query {
     pub limit: Option<u64>,
 }
 
+#[derive(Debug, Clone)]
+pub struct Statement {
+    pub arms: Vec<Query>,
+    pub union_all: bool,
+}
+
 struct Parser<'a> {
     s: &'a str,
     i: usize,
 }
 
-pub fn parse(input: &str) -> Result<Query, EngineError> {
+pub fn parse(input: &str) -> Result<Statement, EngineError> {
     let mut p = Parser { s: input, i: 0 };
+    p.skip();
+    if p.looking_keyword("CREATE")
+        || p.looking_keyword("MERGE")
+        || p.looking_keyword("SET")
+        || p.looking_keyword("DELETE")
+        || p.looking_keyword("REMOVE")
+    {
+        return Err(EngineError::Parse("write clauses are rejected".into()));
+    }
+    let mut arms = vec![parse_query(&mut p)?];
+    let mut union_all = None;
+    loop {
+        p.skip();
+        if !p.try_keyword("UNION") {
+            break;
+        }
+        let all = p.try_keyword("ALL");
+        match union_all {
+            None => union_all = Some(all),
+            Some(prev) if prev != all => {
+                return Err(EngineError::Parse(
+                    "mixing UNION and UNION ALL is rejected".into(),
+                ));
+            }
+            Some(_) => {}
+        }
+        arms.push(parse_query(&mut p)?);
+    }
+    p.skip();
+    if p.i != p.s.len() {
+        let rest = &p.s[p.i..];
+        if rest.to_uppercase().starts_with("CREATE")
+            || rest.to_uppercase().starts_with("MERGE")
+            || rest.to_uppercase().starts_with("SET")
+            || rest.to_uppercase().starts_with("DELETE")
+        {
+            return Err(EngineError::Parse("write clauses are rejected".into()));
+        }
+        return Err(EngineError::Parse(format!("unexpected input: {rest}")));
+    }
+    Ok(Statement {
+        union_all: union_all.unwrap_or(false),
+        arms,
+    })
+}
+
+fn parse_query(p: &mut Parser<'_>) -> Result<Query, EngineError> {
     p.skip();
     let unwind = if p.try_keyword("UNWIND") {
         let expr = p.expr()?;
@@ -292,15 +356,18 @@ pub fn parse(input: &str) -> Result<Query, EngineError> {
     };
     p.skip();
     if p.i != p.s.len() {
-        let rest = &p.s[p.i..];
-        if rest.to_uppercase().starts_with("CREATE")
-            || rest.to_uppercase().starts_with("MERGE")
-            || rest.to_uppercase().starts_with("SET")
-            || rest.to_uppercase().starts_with("DELETE")
-        {
-            return Err(EngineError::Parse("write clauses are rejected".into()));
+        let rest = p.s[p.i..].trim_start();
+        if !rest.to_uppercase().starts_with("UNION") {
+            if rest.to_uppercase().starts_with("CREATE")
+                || rest.to_uppercase().starts_with("MERGE")
+                || rest.to_uppercase().starts_with("SET")
+                || rest.to_uppercase().starts_with("DELETE")
+                || rest.to_uppercase().starts_with("REMOVE")
+            {
+                return Err(EngineError::Parse("write clauses are rejected".into()));
+            }
+            return Err(EngineError::Parse(format!("unexpected input: {rest}")));
         }
-        return Err(EngineError::Parse(format!("unexpected input: {rest}")));
     }
     Ok(Query {
         unwind,
@@ -628,13 +695,22 @@ impl<'a> Parser<'a> {
                 let alias = self.optional_alias("count(*)")?;
                 return Ok(ReturnItem::CountStar { alias });
             }
+            let distinct = self.try_keyword("DISTINCT");
             let var = self.ident()?;
             self.char('.')?;
             let prop = self.ident()?;
             self.char(')')?;
-            let alias = self.optional_alias(&format!("count({var}.{prop})"))?;
+            let alias = if distinct {
+                self.optional_alias(&format!("count(DISTINCT {var}.{prop})"))?
+            } else {
+                self.optional_alias(&format!("count({var}.{prop})"))?
+            };
             return Ok(ReturnItem::Agg {
-                func: AggFunc::Count,
+                func: if distinct {
+                    AggFunc::CountDistinct
+                } else {
+                    AggFunc::Count
+                },
                 arg: Some((var, prop)),
                 alias,
             });
@@ -642,6 +718,8 @@ impl<'a> Parser<'a> {
         for (kw, func) in [
             ("SUM", AggFunc::Sum),
             ("AVG", AggFunc::Avg),
+            ("MIN", AggFunc::Min),
+            ("MAX", AggFunc::Max),
             ("COLLECT", AggFunc::Collect),
         ] {
             if self.try_keyword(kw) {
@@ -725,6 +803,21 @@ impl<'a> Parser<'a> {
             self.keyword("WITH")?;
             let right = self.primary()?;
             return Ok(Expr::StartsWith {
+                left: Box::new(left),
+                right: Box::new(right),
+            });
+        }
+        if self.try_keyword("ENDS") {
+            self.keyword("WITH")?;
+            let right = self.primary()?;
+            return Ok(Expr::EndsWith {
+                left: Box::new(left),
+                right: Box::new(right),
+            });
+        }
+        if self.try_keyword("CONTAINS") {
+            let right = self.primary()?;
+            return Ok(Expr::Contains {
                 left: Box::new(left),
                 right: Box::new(right),
             });

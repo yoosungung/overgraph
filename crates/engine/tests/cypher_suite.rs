@@ -179,7 +179,6 @@ fn rejects_unsupported_and_write_syntax() {
         "MATCH (a:Customer)-[:KNOWS*1..]->(b:Customer) RETURN b.customer_id",
         "OPTIONAL MATCH (c:Customer) RETURN c.customer_id",
         "MATCH (c:Customer) WITH * RETURN c.customer_id",
-        "MATCH (c:Customer) RETURN c.customer_id UNION MATCH (c:Customer) RETURN c.customer_id",
         "CALL db.labels() YIELD label RETURN label",
         "MATCH (c:Customer) RETURN c.customer_id; MATCH (c:Customer) RETURN c.customer_id",
         "MATCH p = (c:Customer)-[:BOUGHT]->(p:Product) RETURN c.customer_id",
@@ -214,6 +213,13 @@ fn accepts_documented_read_subset() {
         "MATCH (c:Customer) WITH c.customer_id AS id WHERE id = 1 RETURN id",
         "MATCH (c:Customer)-[:BOUGHT]->(p:Product) WITH DISTINCT p.product_name AS name WHERE name = 'Pen' RETURN name",
         "MATCH (c:Customer) RETURN c.region_name, count(*) AS n",
+        "MATCH (c:Customer) RETURN c.customer_id AS id UNION MATCH (p:Product) RETURN p.product_id AS id",
+        "MATCH (c:Customer) RETURN c.customer_id AS id UNION ALL MATCH (p:Product) RETURN p.product_id AS id",
+        "MATCH (c:Customer) RETURN count(DISTINCT c.region_name) AS n",
+        "MATCH (c:Customer) RETURN min(c.customer_id) AS lo, max(c.customer_id) AS hi",
+        "MATCH (c:Customer) WHERE c.region_name CONTAINS 'ore' RETURN c.customer_id",
+        "MATCH (c:Customer) WHERE c.region_name ENDS WITH 'ea' RETURN c.customer_id",
+        "MATCH (c:Customer) WHERE c.created_at IS NULL RETURN c.customer_id",
     ];
     for cypher in accepted {
         parse(cypher).unwrap_or_else(|e| panic!("should parse: {cypher}: {e}"));
@@ -457,11 +463,20 @@ async fn aggregation_count_sum_avg_collect() {
     )
     .await;
     assert_eq!(collect.rows.len(), 1, "{collect:?}");
-    let rendered = format!("{:?}", collect.rows[0][0]);
-    assert!(
-        rendered.contains('1') && rendered.contains('4'),
-        "collect should retain values: {collect:?}"
-    );
+    match &collect.rows[0][0] {
+        Cell::List(items) => {
+            let mut ids: Vec<i64> = items
+                .iter()
+                .map(|c| match c {
+                    Cell::Int(n) => *n as i64,
+                    other => panic!("collect item {other:?}"),
+                })
+                .collect();
+            ids.sort();
+            assert_eq!(ids, vec![1, 4], "{collect:?}");
+        }
+        other => panic!("collect must return a list, got {other:?} in {collect:?}"),
+    }
 }
 
 #[tokio::test]

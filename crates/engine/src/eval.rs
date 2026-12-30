@@ -1,7 +1,11 @@
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use overgraph_target::TargetValue;
+use rust_decimal::Decimal;
+use uuid::Uuid;
 
 use crate::error::EngineError;
 use crate::parser::{AggFunc, CmpOp, Expr, Lit, Query, ReturnItem};
@@ -12,7 +16,13 @@ pub enum Cell {
     Bool(bool),
     Int(i64),
     Float(f64),
+    Decimal(Decimal),
     String(String),
+    Date(NaiveDate),
+    Timestamp(NaiveDateTime),
+    Timestamptz(DateTime<Utc>),
+    Uuid(Uuid),
+    List(Vec<Cell>),
 }
 
 impl From<TargetValue> for Cell {
@@ -22,15 +32,102 @@ impl From<TargetValue> for Cell {
             TargetValue::Bool(b) => Cell::Bool(b),
             TargetValue::Int(n) => Cell::Int(n),
             TargetValue::Float(n) => Cell::Float(n),
-            TargetValue::Decimal(n) => Cell::String(n.to_string()),
+            TargetValue::Decimal(n) => Cell::Decimal(n),
             TargetValue::String(s) => Cell::String(s),
-            TargetValue::List(_) | TargetValue::Map(_) => Cell::Null,
-            other => Cell::String(other.as_key_string().unwrap_or_default()),
+            TargetValue::Date(v) => Cell::Date(v),
+            TargetValue::Timestamp(v) => Cell::Timestamp(v),
+            TargetValue::Timestamptz(v) => Cell::Timestamptz(v),
+            TargetValue::Uuid(v) => Cell::Uuid(v),
+            TargetValue::List(items) => Cell::List(items.into_iter().map(Cell::from).collect()),
+            TargetValue::Map(_) => Cell::Null,
         }
     }
 }
 
-#[derive(Clone, Debug)]
+pub fn cell_to_target(cell: Cell) -> TargetValue {
+    match cell {
+        Cell::Null => TargetValue::Null,
+        Cell::Bool(v) => TargetValue::Bool(v),
+        Cell::Int(v) => TargetValue::Int(v),
+        Cell::Float(v) => TargetValue::Float(v),
+        Cell::Decimal(v) => TargetValue::Decimal(v),
+        Cell::String(v) => TargetValue::String(v),
+        Cell::Date(v) => TargetValue::Date(v),
+        Cell::Timestamp(v) => TargetValue::Timestamp(v),
+        Cell::Timestamptz(v) => TargetValue::Timestamptz(v),
+        Cell::Uuid(v) => TargetValue::Uuid(v),
+        Cell::List(items) => TargetValue::List(items.into_iter().map(cell_to_target).collect()),
+    }
+}
+
+pub fn coerce_target_value(value: TargetValue, ty: &str) -> TargetValue {
+    let t = ty.to_ascii_lowercase();
+    if t.contains("numeric") || t.contains("decimal") {
+        return match value {
+            TargetValue::Decimal(v) => TargetValue::Decimal(v),
+            TargetValue::Int(n) => TargetValue::Decimal(Decimal::from(n)),
+            TargetValue::Float(n) => Decimal::try_from(n)
+                .map(TargetValue::Decimal)
+                .unwrap_or(TargetValue::Float(n)),
+            TargetValue::String(s) => s
+                .parse::<Decimal>()
+                .map(TargetValue::Decimal)
+                .unwrap_or(TargetValue::String(s)),
+            other => other,
+        };
+    }
+    let TargetValue::String(s) = value else {
+        return value;
+    };
+    if t.contains("uuid") {
+        return Uuid::parse_str(&s)
+            .map(TargetValue::Uuid)
+            .unwrap_or(TargetValue::String(s));
+    }
+    if t == "date" {
+        return NaiveDate::parse_from_str(&s, "%Y-%m-%d")
+            .map(TargetValue::Date)
+            .unwrap_or(TargetValue::String(s));
+    }
+    if t.contains("timestamptz") || t.contains("timestamp with time zone") {
+        return DateTime::parse_from_rfc3339(&s)
+            .map(|d| TargetValue::Timestamptz(d.with_timezone(&Utc)))
+            .unwrap_or(TargetValue::String(s));
+    }
+    if t.contains("timestamp") {
+        if let Ok(v) = NaiveDateTime::parse_from_str(&s, "%Y-%m-%d %H:%M:%S") {
+            return TargetValue::Timestamp(v);
+        }
+        if let Ok(v) = NaiveDateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M:%S") {
+            return TargetValue::Timestamp(v);
+        }
+        return TargetValue::String(s);
+    }
+    TargetValue::String(s)
+}
+
+fn align_cell(cell: Cell, sample: &Cell) -> Cell {
+    match (cell, sample) {
+        (Cell::String(s), Cell::Uuid(_)) => {
+            coerce_target_value(TargetValue::String(s), "uuid").into()
+        }
+        (Cell::String(s), Cell::Decimal(_)) => {
+            coerce_target_value(TargetValue::String(s), "numeric").into()
+        }
+        (Cell::String(s), Cell::Date(_)) => {
+            coerce_target_value(TargetValue::String(s), "date").into()
+        }
+        (Cell::String(s), Cell::Timestamp(_)) => {
+            coerce_target_value(TargetValue::String(s), "timestamp").into()
+        }
+        (Cell::String(s), Cell::Timestamptz(_)) => {
+            coerce_target_value(TargetValue::String(s), "timestamptz").into()
+        }
+        (other, _) => other,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub vars: HashMap<String, HashMap<String, Cell>>,
 }
@@ -103,15 +200,7 @@ pub fn project(
             .collect()
     };
     if query.distinct {
-        let mut seen = Vec::new();
-        out_rows.retain(|r| {
-            if seen.iter().any(|s| s == r) {
-                false
-            } else {
-                seen.push(r.clone());
-                true
-            }
-        });
+        out_rows = distinct_cell_rows(out_rows);
     }
     if !query.order_by.is_empty() {
         out_rows.sort_by(|a, b| {
@@ -169,14 +258,17 @@ fn aggregate_rows(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Vec<Cell>>, 
     if !grouped {
         return Ok(vec![aggregate(items, rows)?]);
     }
-    let mut keys: Vec<Vec<Cell>> = Vec::new();
+    let mut index: HashMap<Vec<HashKey>, usize> = HashMap::new();
     let mut groups: Vec<Vec<Row>> = Vec::new();
     for row in rows {
-        let key = grouping_key(items, row);
-        if let Some(idx) = keys.iter().position(|seen| seen == &key) {
-            groups[idx].push(row.clone());
+        let key = grouping_key(items, row)
+            .iter()
+            .map(cell_hash_key)
+            .collect::<Vec<_>>();
+        if let Some(idx) = index.get(&key) {
+            groups[*idx].push(row.clone());
         } else {
-            keys.push(key);
+            index.insert(key, groups.len());
             groups.push(vec![row.clone()]);
         }
     }
@@ -207,9 +299,18 @@ fn aggregate(items: &[ReturnItem], rows: &[Row]) -> Result<Vec<Cell>, EngineErro
                     .collect();
                 out.push(match func {
                     AggFunc::Count => Cell::Int(vals.len() as i64),
+                    AggFunc::CountDistinct => {
+                        let mut uniq = HashSet::new();
+                        for v in vals {
+                            uniq.insert(cell_hash_key(&v));
+                        }
+                        Cell::Int(uniq.len() as i64)
+                    }
                     AggFunc::Sum => sum_cells(&vals),
                     AggFunc::Avg => avg_cells(&vals),
-                    AggFunc::Collect => Cell::String(format!("{vals:?}")),
+                    AggFunc::Min => min_max_cells(&vals, true),
+                    AggFunc::Max => min_max_cells(&vals, false),
+                    AggFunc::Collect => Cell::List(vals),
                 });
             }
             ReturnItem::Prop { .. } | ReturnItem::Name { .. } => {
@@ -238,6 +339,12 @@ fn sum_cells(vals: &[Cell]) -> Cell {
                 float = true;
                 f += n;
             }
+            Cell::Decimal(n) => {
+                if let Ok(v) = n.to_string().parse::<f64>() {
+                    float = true;
+                    f += v;
+                }
+            }
             Cell::String(s) => {
                 if let Ok(n) = s.parse::<f64>() {
                     float = true;
@@ -252,6 +359,30 @@ fn sum_cells(vals: &[Cell]) -> Cell {
     } else {
         Cell::Int(i)
     }
+}
+
+fn min_max_cells(vals: &[Cell], min: bool) -> Cell {
+    let mut best: Option<Cell> = None;
+    for v in vals {
+        best = Some(match best {
+            None => v.clone(),
+            Some(cur) => {
+                let ord = cmp_cell(v, &cur);
+                if min {
+                    if ord == Ordering::Less {
+                        v.clone()
+                    } else {
+                        cur
+                    }
+                } else if ord == Ordering::Greater {
+                    v.clone()
+                } else {
+                    cur
+                }
+            }
+        });
+    }
+    best.unwrap_or(Cell::Null)
 }
 
 fn avg_cells(vals: &[Cell]) -> Cell {
@@ -302,8 +433,10 @@ fn eval_tri(
             }
         }
         Expr::Cmp { op, left, right } => {
-            let l = eval_cell(left, row, params)?;
-            let r = eval_cell(right, row, params)?;
+            let mut l = eval_cell(left, row, params)?;
+            let mut r = eval_cell(right, row, params)?;
+            l = align_cell(l, &r);
+            r = align_cell(r, &l);
             if matches!(l, Cell::Null) || matches!(r, Cell::Null) {
                 Tri::Unknown
             } else {
@@ -324,20 +457,13 @@ fn eval_tri(
             }
         }
         Expr::StartsWith { left, right } => {
-            match (
-                eval_cell(left, row, params)?,
-                eval_cell(right, row, params)?,
-            ) {
-                (Cell::String(a), Cell::String(b)) => {
-                    if a.starts_with(&b) {
-                        Tri::True
-                    } else {
-                        Tri::False
-                    }
-                }
-                (Cell::Null, _) | (_, Cell::Null) => Tri::Unknown,
-                _ => Tri::False,
-            }
+            string_pred(left, right, row, params, |a, b| a.starts_with(b))?
+        }
+        Expr::EndsWith { left, right } => {
+            string_pred(left, right, row, params, |a, b| a.ends_with(b))?
+        }
+        Expr::Contains { left, right } => {
+            string_pred(left, right, row, params, |a, b| a.contains(b))?
         }
         Expr::In { left, list } => {
             let l = eval_cell(left, row, params)?;
@@ -412,13 +538,117 @@ fn lit_cell(lit: &Lit, params: &HashMap<String, TargetValue>) -> Result<Cell, En
     })
 }
 
+fn string_pred(
+    left: &Expr,
+    right: &Expr,
+    row: &Row,
+    params: &HashMap<String, TargetValue>,
+    pred: impl Fn(&str, &str) -> bool,
+) -> Result<Tri, EngineError> {
+    Ok(
+        match (
+            eval_cell(left, row, params)?,
+            eval_cell(right, row, params)?,
+        ) {
+            (Cell::String(a), Cell::String(b)) => {
+                if pred(&a, &b) {
+                    Tri::True
+                } else {
+                    Tri::False
+                }
+            }
+            (Cell::Null, _) | (_, Cell::Null) => Tri::Unknown,
+            _ => Tri::False,
+        },
+    )
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+enum HashKey {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(u64),
+    Decimal(String),
+    String(String),
+    Date(String),
+    Timestamp(String),
+    Timestamptz(String),
+    Uuid(String),
+    List(Vec<HashKey>),
+}
+
+fn cell_hash_key(cell: &Cell) -> HashKey {
+    match cell {
+        Cell::Null => HashKey::Null,
+        Cell::Bool(v) => HashKey::Bool(*v),
+        Cell::Int(v) => HashKey::Int(*v),
+        Cell::Float(v) => HashKey::Float(v.to_bits()),
+        Cell::Decimal(v) => HashKey::Decimal(v.normalize().to_string()),
+        Cell::String(v) => HashKey::String(v.clone()),
+        Cell::Date(v) => HashKey::Date(v.to_string()),
+        Cell::Timestamp(v) => HashKey::Timestamp(v.to_string()),
+        Cell::Timestamptz(v) => HashKey::Timestamptz(v.to_rfc3339()),
+        Cell::Uuid(v) => HashKey::Uuid(v.to_string()),
+        Cell::List(items) => HashKey::List(items.iter().map(cell_hash_key).collect()),
+    }
+}
+
+pub fn distinct_cell_rows(rows: Vec<Vec<Cell>>) -> Vec<Vec<Cell>> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let key: Vec<HashKey> = row.iter().map(cell_hash_key).collect();
+        if seen.insert(key) {
+            out.push(row);
+        }
+    }
+    out
+}
+
+pub fn distinct_mapped_rows(rows: Vec<Row>) -> Vec<Row> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let mut parts: Vec<(String, Vec<(String, HashKey)>)> = row
+            .vars
+            .iter()
+            .map(|(var, props)| {
+                let mut cols: Vec<(String, HashKey)> = props
+                    .iter()
+                    .map(|(k, v)| (k.clone(), cell_hash_key(v)))
+                    .collect();
+                cols.sort_by(|a, b| a.0.cmp(&b.0));
+                (var.clone(), cols)
+            })
+            .collect();
+        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        if seen.insert(parts) {
+            out.push(row);
+        }
+    }
+    out
+}
+
 fn cmp_cell(a: &Cell, b: &Cell) -> Ordering {
     match (a, b) {
         (Cell::Int(x), Cell::Int(y)) => x.cmp(y),
         (Cell::Float(x), Cell::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
         (Cell::Int(x), Cell::Float(y)) => (*x as f64).partial_cmp(y).unwrap_or(Ordering::Equal),
         (Cell::Float(x), Cell::Int(y)) => x.partial_cmp(&(*y as f64)).unwrap_or(Ordering::Equal),
+        (Cell::Decimal(x), Cell::Decimal(y)) => x.cmp(y),
         (Cell::String(x), Cell::String(y)) => x.cmp(y),
+        (Cell::Date(x), Cell::Date(y)) => x.cmp(y),
+        (Cell::Timestamp(x), Cell::Timestamp(y)) => x.cmp(y),
+        (Cell::Timestamptz(x), Cell::Timestamptz(y)) => x.cmp(y),
+        (Cell::Uuid(x), Cell::Uuid(y)) => x.cmp(y),
+        (Cell::Bool(x), Cell::Bool(y)) => x.cmp(y),
+        (Cell::List(x), Cell::List(y)) => x
+            .iter()
+            .zip(y.iter())
+            .map(|(l, r)| cmp_cell(l, r))
+            .find(|o| *o != Ordering::Equal)
+            .unwrap_or_else(|| x.len().cmp(&y.len())),
         (Cell::Null, Cell::Null) => Ordering::Equal,
         (Cell::Null, _) => Ordering::Less,
         (_, Cell::Null) => Ordering::Greater,

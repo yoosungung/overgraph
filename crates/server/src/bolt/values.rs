@@ -2,8 +2,6 @@ use boltr::types::{BoltDate, BoltDateTime, BoltLocalDateTime, BoltValue};
 use chrono::{TimeZone, Utc};
 use overgraph_engine::Cell;
 use overgraph_target::TargetValue;
-use rust_decimal::Decimal;
-use uuid::Uuid;
 
 pub fn cell_to_bolt(cell: &Cell) -> BoltValue {
     match cell {
@@ -12,6 +10,28 @@ pub fn cell_to_bolt(cell: &Cell) -> BoltValue {
         Cell::Int(v) => BoltValue::Integer(*v),
         Cell::Float(v) => BoltValue::Float(*v),
         Cell::String(v) => BoltValue::String(v.clone()),
+        Cell::Decimal(v) => BoltValue::String(v.to_string()),
+        Cell::Date(_)
+        | Cell::Timestamp(_)
+        | Cell::Timestamptz(_)
+        | Cell::Uuid(_)
+        | Cell::List(_) => target_to_bolt(&cell_as_target(cell)),
+    }
+}
+
+fn cell_as_target(cell: &Cell) -> TargetValue {
+    match cell {
+        Cell::Null => TargetValue::Null,
+        Cell::Bool(v) => TargetValue::Bool(*v),
+        Cell::Int(v) => TargetValue::Int(*v),
+        Cell::Float(v) => TargetValue::Float(*v),
+        Cell::Decimal(v) => TargetValue::Decimal(*v),
+        Cell::String(v) => TargetValue::String(v.clone()),
+        Cell::Date(v) => TargetValue::Date(*v),
+        Cell::Timestamp(v) => TargetValue::Timestamp(*v),
+        Cell::Timestamptz(v) => TargetValue::Timestamptz(*v),
+        Cell::Uuid(v) => TargetValue::Uuid(*v),
+        Cell::List(items) => TargetValue::List(items.iter().map(cell_as_target).collect()),
     }
 }
 
@@ -54,21 +74,7 @@ pub fn bolt_to_target(value: &BoltValue) -> Result<TargetValue, String> {
         BoltValue::Boolean(v) => TargetValue::Bool(*v),
         BoltValue::Integer(v) => TargetValue::Int(*v),
         BoltValue::Float(v) => TargetValue::Float(*v),
-        BoltValue::String(v) => {
-            if let Ok(d) = v.parse::<Decimal>() {
-                if v.contains('.') {
-                    TargetValue::Decimal(d)
-                } else if let Ok(u) = Uuid::parse_str(v) {
-                    TargetValue::Uuid(u)
-                } else {
-                    TargetValue::String(v.clone())
-                }
-            } else if let Ok(u) = Uuid::parse_str(v) {
-                TargetValue::Uuid(u)
-            } else {
-                TargetValue::String(v.clone())
-            }
-        }
+        BoltValue::String(v) => TargetValue::String(v.clone()),
         BoltValue::Date(d) => {
             let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
             TargetValue::Date(epoch + chrono::Duration::days(d.days))
