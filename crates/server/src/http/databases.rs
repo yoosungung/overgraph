@@ -132,7 +132,7 @@ pub async fn sample_table_column(
 }
 
 fn require_admin(st: &HttpState, headers: &HeaderMap) -> Result<(), ApiError> {
-    if st.admin_tokens.is_empty() {
+    if st.allow_no_auth && st.admin_tokens.is_empty() && st.query_tokens.is_empty() {
         return Ok(());
     }
     let token = headers
@@ -140,7 +140,7 @@ fn require_admin(st: &HttpState, headers: &HeaderMap) -> Result<(), ApiError> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if st.admin_tokens.iter().any(|t| t == token) {
+    if !token.is_empty() && st.admin_tokens.iter().any(|t| t == token) {
         Ok(())
     } else {
         Err((

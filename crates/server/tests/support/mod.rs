@@ -40,7 +40,39 @@ pub async fn start_world_with_max_rows(max_rows: usize) -> World {
     })
     .await
     .unwrap();
-    let server = start(Config {
+    start_sqlite_world(dir, catalog, dw, index_root, max_rows, |_| {}).await
+}
+
+pub async fn start_world_mut(edit: impl FnOnce(&mut Config)) -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = dir.path().join("catalog.db");
+    let dw = dir.path().join("dw.db");
+    let index_root = dir.path().join("index");
+    seed_catalog(&catalog, "main").await;
+    seed_sqlite(&dw).await;
+    let pool = TargetPool::connect_sqlite_readonly(&dw).await.unwrap();
+    build(BuildRequest {
+        catalog: &catalog,
+        index_root: &index_root,
+        target: "dw",
+        pool: &pool,
+        retain: 2,
+        dry_run: false,
+    })
+    .await
+    .unwrap();
+    start_sqlite_world(dir, catalog, dw, index_root, 10_000, edit).await
+}
+
+async fn start_sqlite_world(
+    dir: tempfile::TempDir,
+    catalog: PathBuf,
+    dw: PathBuf,
+    index_root: PathBuf,
+    max_rows: usize,
+    edit: impl FnOnce(&mut Config),
+) -> World {
+    let mut config = Config {
         catalog_path: catalog.clone(),
         index_root: index_root.clone(),
         bolt_listen: "127.0.0.1:0".parse().unwrap(),
@@ -58,6 +90,16 @@ pub async fn start_world_with_max_rows(max_rows: usize) -> World {
         sample_limit: 20,
         allowed_hosts: vec!["127.0.0.1".into(), "localhost".into(), "::1".into()],
         admin_tokens: vec![],
+        query_tokens: vec![],
+        allow_no_auth: true,
+        bolt_advertise: None,
+        tls_cert: None,
+        tls_key: None,
+        http_tls_cert: None,
+        http_tls_key: None,
+        ops_listen: None,
+        max_concurrent_queries: 64,
+        shutdown_timeout_ms: 15_000,
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {
@@ -65,9 +107,9 @@ pub async fn start_world_with_max_rows(max_rows: usize) -> World {
             engine: "sqlite".into(),
             url: dw.display().to_string(),
         }],
-    })
-    .await
-    .expect("server start");
+    };
+    edit(&mut config);
+    let server = start(config).await.expect("server start");
     wait_ready(server.http_addr).await;
     World {
         _dir: dir,
@@ -112,6 +154,16 @@ pub async fn start_pg_world(url: &str) -> World {
         sample_limit: 20,
         allowed_hosts: vec!["127.0.0.1".into(), "localhost".into(), "::1".into()],
         admin_tokens: vec![],
+        query_tokens: vec![],
+        allow_no_auth: true,
+        bolt_advertise: None,
+        tls_cert: None,
+        tls_key: None,
+        http_tls_cert: None,
+        http_tls_key: None,
+        ops_listen: None,
+        max_concurrent_queries: 64,
+        shutdown_timeout_ms: 15_000,
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {
@@ -132,16 +184,25 @@ pub async fn start_pg_world(url: &str) -> World {
 }
 
 async fn wait_ready(http: SocketAddr) {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .build()
+        .unwrap();
     for _ in 0..50 {
-        if client
-            .get(format!("http://{http}/health"))
-            .send()
-            .await
-            .map(|r| r.status().is_success())
-            .unwrap_or(false)
-        {
-            return;
+        for scheme in ["http", "https"] {
+            if client
+                .get(format!("{scheme}://{http}/health"))
+                .send()
+                .await
+                .is_ok()
+                || client
+                    .get(format!("{scheme}://{http}/api/databases"))
+                    .send()
+                    .await
+                    .is_ok()
+            {
+                return;
+            }
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }

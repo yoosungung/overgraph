@@ -67,6 +67,7 @@ SQLite 디코더는 선언 타입이 날짜·시각·UUID·NUMERIC일 때만 해
 ## 풀 · 빌드 스냅샷
 
 - 풀에 `acquire_timeout`을 설정한다. 기본값은 질의 timeout과 같다.
+- `TargetPool::ping`은 `SELECT 1`로 풀 연결을 확인한다. `/readyz` 백그라운드 검사가 쓴다.
 - Postgres 인덱서 스캔은 한 연결에서 `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`를 연다. SQLite는 한 읽기 연결의 `BEGIN` 스냅샷을 쓴다.
 - 실행 중 SELECT 취소의 정본 상한은 기존 `statement_timeout`이다.
 

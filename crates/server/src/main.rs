@@ -6,6 +6,12 @@ use overgraph_server::start;
 
 #[tokio::main]
 async fn main() {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .try_init();
     let args: Vec<String> = std::env::args().collect();
     let cli = match parse_args(&args) {
         Ok(cli) => cli,
@@ -23,8 +29,6 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let bolt = config.bolt_listen;
-    let http = config.http_listen;
     let running = match start(config).await {
         Ok(r) => r,
         Err(e) => {
@@ -35,10 +39,28 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    eprintln!(
-        "overgraph-server http={} bolt={}",
-        running.http_addr, running.bolt_addr
+    tracing::info!(
+        http = %running.http_addr,
+        bolt = %running.bolt_addr,
+        ops = ?running.ops_addr,
+        "overgraph-server listening"
     );
-    let _ = (bolt, http);
-    let _ = tokio::signal::ctrl_c().await;
+    wait_for_shutdown().await;
+    running.shutdown().await;
+}
+
+async fn wait_for_shutdown() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }

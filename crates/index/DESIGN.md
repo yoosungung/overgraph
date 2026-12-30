@@ -72,4 +72,5 @@ cargo test -p overgraph-index
 - `publish.rs`: 게시 시 세대 디렉터리에 `.pin.lock` 파일을 함께 생성한다. `keys/*`·`.csc`·`edges/*.keys`는 기록 시 파일 `sync_all`을 한다. `mapping.json`과 `manifest`, 세대 디렉터리를 `fsync`한 뒤 `current.tmp.<pid>` 쓰기·`fsync` → `rename` → `<target>/` 디렉터리 `fsync`.
 - `GenerationStore`(M8.5): 타깃별 최신 `Arc<PinnedGeneration>`을 캐시해 진행 중 질의는 기존 세대를 끝까지 본다. `GenerationStore::pin`은 `PinnedGeneration` 안에 `.pin.lock`의 공유 어드바이저리 락(`flock(LOCK_SH)`)을 보유해 `Arc<PinnedGeneration>`이 drop될 때(또는 프로세스 종료 시 커널이) 자동 해제되도록 한다. 캐시 hit에서는 파일 체크섬을 다시 계산하지 않는다. 로드 시 검증은 캐시 miss 때만 한다.
 - 역방향 `OnceLock` 전치는 기본이 첫 역방향 탐색이다. M8.5 설정으로 로드 시 eager 전치를 켤 수 있다.
+- `PinnedGeneration::memory_bytes`는 로드된 키 테이블·CSC·매핑의 대략 메모리다. `/metrics` `index_memory_bytes`가 이 값을 쓴다.
 - GC(`publish.rs`): `current`와 최근 `retain`개 세대를 보존하고, 그 밖의 삭제 후보에 대해 `.pin.lock` 비블로킹 배타 락(`flock(LOCK_EX | LOCK_NB)`)을 시도해 `WouldBlock`(다른 프로세스가 pin 중)이면 삭제를 건너뛴다.

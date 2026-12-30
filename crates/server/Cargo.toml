@@ -12,7 +12,11 @@ overgraph-mapping = { path = "../mapping" }
 overgraph-target = { path = "../target" }
 async-trait = "0.1"
 axum = "0.8"
-boltr = "=0.3.1"
+boltr = { version = "=0.3.1", features = ["tls"] }
+axum-server = { version = "0.7", features = ["tls-rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rust_decimal = "1"
 serde = { workspace = true }
@@ -25,7 +29,8 @@ uuid = "1"
 [dev-dependencies]
 overgraph-engine = { path = "../engine" }
 overgraph-indexer = { path = "../indexer" }
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rcgen = "0.13"
 serde_json.workspace = true
 sqlx = { version = "=0.9.1", default-features = false, features = [
   "runtime-tokio",

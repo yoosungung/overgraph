@@ -29,6 +29,32 @@ impl PinnedGeneration {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
+
+    pub fn memory_bytes(&self) -> u64 {
+        let mut n = 0u64;
+        for table in self.keys.values() {
+            n += table.memory_bytes();
+        }
+        for edge in self.edges.values() {
+            n += edge.memory_bytes();
+        }
+        for keys in self.edge_keys.values() {
+            n += keys.iter().map(|k| k.len() as u64).sum::<u64>();
+        }
+        n += serde_json::to_vec(&self.mapping)
+            .map(|b| b.len() as u64)
+            .unwrap_or(0);
+        n
+    }
+
+    pub fn age_seconds(&self) -> u64 {
+        std::fs::metadata(self.dir.join("mapping.json"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
 }
 
 pub fn pin_current(root: &Path, target: &str) -> Result<Arc<PinnedGeneration>, IndexError> {

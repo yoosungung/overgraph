@@ -12,7 +12,7 @@ pub struct TargetConfig {
     pub url: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub catalog_path: PathBuf,
     pub index_root: PathBuf,
@@ -31,9 +31,37 @@ pub struct Config {
     pub sample_limit: usize,
     pub allowed_hosts: Vec<String>,
     pub admin_tokens: Vec<String>,
+    pub query_tokens: Vec<String>,
+    pub allow_no_auth: bool,
+    pub bolt_advertise: Option<String>,
+    pub tls_cert: Option<PathBuf>,
+    pub tls_key: Option<PathBuf>,
+    pub http_tls_cert: Option<PathBuf>,
+    pub http_tls_key: Option<PathBuf>,
+    pub ops_listen: Option<SocketAddr>,
+    pub max_concurrent_queries: usize,
+    pub shutdown_timeout_ms: u64,
     pub bolt_max_conns: usize,
     pub pool_max: u32,
     pub targets: Vec<TargetConfig>,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("catalog_path", &self.catalog_path)
+            .field("index_root", &self.index_root)
+            .field("bolt_listen", &self.bolt_listen)
+            .field("http_listen", &self.http_listen)
+            .field("default_target", &self.default_target)
+            .field("query_tokens", &self.query_tokens.len())
+            .field("admin_tokens", &self.admin_tokens.len())
+            .field("allow_no_auth", &self.allow_no_auth)
+            .field("bolt_advertise", &self.bolt_advertise)
+            .field("ops_listen", &self.ops_listen)
+            .field("targets", &self.targets.len())
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +82,15 @@ struct FileConfig {
     sample_enabled: Option<bool>,
     sample_limit: Option<usize>,
     allowed_hosts: Option<Vec<String>>,
+    allow_no_auth: Option<bool>,
+    bolt_advertise: Option<String>,
+    tls_cert: Option<PathBuf>,
+    tls_key: Option<PathBuf>,
+    http_tls_cert: Option<PathBuf>,
+    http_tls_key: Option<PathBuf>,
+    ops_listen: Option<String>,
+    max_concurrent_queries: Option<usize>,
+    shutdown_timeout_ms: Option<u64>,
     bolt_max_conns: Option<usize>,
     pool_max: Option<u32>,
     targets: Option<Vec<FileTarget>>,
@@ -85,6 +122,15 @@ impl Config {
             sample_enabled: None,
             sample_limit: None,
             allowed_hosts: None,
+            allow_no_auth: None,
+            bolt_advertise: None,
+            tls_cert: None,
+            tls_key: None,
+            http_tls_cert: None,
+            http_tls_key: None,
+            ops_listen: None,
+            max_concurrent_queries: None,
+            shutdown_timeout_ms: None,
             bolt_max_conns: None,
             pool_max: None,
             targets: None,
@@ -149,7 +195,7 @@ impl Config {
                 "config must declare at least one [[targets]] entry".into(),
             ));
         }
-        Ok(Self {
+        let cfg = Self {
             catalog_path,
             index_root,
             bolt_listen,
@@ -187,15 +233,31 @@ impl Config {
             sample_limit: env_parse("OVERGRAPH_SAMPLE_LIMIT")?
                 .or(file.sample_limit)
                 .unwrap_or(20),
-            admin_tokens: std::env::var("OVERGRAPH_ADMIN_TOKENS")
+            admin_tokens: load_tokens("OVERGRAPH_ADMIN_TOKENS", "OVERGRAPH_ADMIN_TOKENS_FILE")?,
+            query_tokens: load_tokens("OVERGRAPH_QUERY_TOKENS", "OVERGRAPH_QUERY_TOKENS_FILE")?,
+            allow_no_auth: env_parse("OVERGRAPH_ALLOW_NO_AUTH")?
+                .or(file.allow_no_auth)
+                .unwrap_or(bolt_listen.ip().is_loopback() && http_listen.ip().is_loopback()),
+            bolt_advertise: std::env::var("OVERGRAPH_BOLT_ADVERTISE_ADDR")
                 .ok()
-                .map(|s| {
-                    s.split(',')
-                        .map(|h| h.trim().to_string())
-                        .filter(|h| !h.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default(),
+                .or(file.bolt_advertise),
+            tls_cert: env_path("OVERGRAPH_BOLT_TLS_CERT").or(file.tls_cert),
+            tls_key: env_path("OVERGRAPH_BOLT_TLS_KEY").or(file.tls_key),
+            http_tls_cert: env_path("OVERGRAPH_HTTP_TLS_CERT").or(file.http_tls_cert),
+            http_tls_key: env_path("OVERGRAPH_HTTP_TLS_KEY").or(file.http_tls_key),
+            ops_listen: match std::env::var("OVERGRAPH_OPS_LISTEN")
+                .ok()
+                .or(file.ops_listen)
+            {
+                Some(s) => Some(parse_addr(s)?),
+                None => None,
+            },
+            max_concurrent_queries: env_parse("OVERGRAPH_MAX_CONCURRENT_QUERIES")?
+                .or(file.max_concurrent_queries)
+                .unwrap_or(64),
+            shutdown_timeout_ms: env_parse("OVERGRAPH_SHUTDOWN_TIMEOUT_MS")?
+                .or(file.shutdown_timeout_ms)
+                .unwrap_or(15_000),
             allowed_hosts: std::env::var("OVERGRAPH_ALLOWED_HOSTS")
                 .ok()
                 .map(|s| {
@@ -213,8 +275,104 @@ impl Config {
                 .or(file.pool_max)
                 .unwrap_or(8),
             targets,
-        })
+        };
+        if !cfg.bolt_listen.ip().is_loopback()
+            && cfg.bolt_advertise.as_deref().unwrap_or("").is_empty()
+        {
+            return Err(ServerError::Config(
+                "OVERGRAPH_BOLT_ADVERTISE_ADDR is required when Bolt listen is not loopback".into(),
+            ));
+        }
+        if let Some(addr) = &cfg.bolt_advertise {
+            if addr.starts_with("0.0.0.0:") || addr.starts_with("[::]:") {
+                return Err(ServerError::Config(
+                    "advertise address must be a client-reachable host:port".into(),
+                ));
+            }
+        }
+        if !cfg.bolt_listen.ip().is_loopback() && (cfg.tls_cert.is_none() || cfg.tls_key.is_none())
+        {
+            return Err(ServerError::Config(
+                "Bolt TLS certificate and key are required when listen is not loopback".into(),
+            ));
+        }
+        if !cfg.allow_no_auth && cfg.query_tokens.is_empty() {
+            return Err(ServerError::Config(
+                "query tokens are required when no-auth is disabled".into(),
+            ));
+        }
+        cfg.validate()?;
+        Ok(cfg)
     }
+
+    pub fn validate(&self) -> Result<(), ServerError> {
+        if !self.bolt_listen.ip().is_loopback()
+            && self.bolt_advertise.as_deref().unwrap_or("").is_empty()
+        {
+            return Err(ServerError::Config(
+                "OVERGRAPH_BOLT_ADVERTISE_ADDR is required when Bolt listen is not loopback".into(),
+            ));
+        }
+        if let Some(addr) = &self.bolt_advertise {
+            if addr.starts_with("0.0.0.0:") || addr.starts_with("[::]:") || addr.starts_with("*:") {
+                return Err(ServerError::Config(
+                    "advertise address must be a client-reachable host:port".into(),
+                ));
+            }
+        }
+        if !self.bolt_listen.ip().is_loopback()
+            && (self.tls_cert.is_none() || self.tls_key.is_none())
+        {
+            return Err(ServerError::Config(
+                "Bolt TLS certificate and key are required when listen is not loopback".into(),
+            ));
+        }
+        if self.tls_cert.is_some() != self.tls_key.is_some() {
+            return Err(ServerError::Config(
+                "Bolt TLS certificate and key must be set together".into(),
+            ));
+        }
+        if self.http_tls_cert.is_some() != self.http_tls_key.is_some() {
+            return Err(ServerError::Config(
+                "HTTP TLS certificate and key must be set together".into(),
+            ));
+        }
+        if !self.allow_no_auth && self.query_tokens.is_empty() {
+            return Err(ServerError::Config(
+                "query tokens are required when no-auth is disabled".into(),
+            ));
+        }
+        if self.allow_no_auth
+            && (!self.bolt_listen.ip().is_loopback() || !self.http_listen.ip().is_loopback())
+        {
+            return Err(ServerError::Config(
+                "no-auth is allowed only on loopback listen addresses".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn load_tokens(list_env: &str, file_env: &str) -> Result<Vec<String>, ServerError> {
+    let mut out = Vec::new();
+    if let Ok(s) = std::env::var(list_env) {
+        out.extend(
+            s.split(',')
+                .map(|h| h.trim().to_string())
+                .filter(|h| !h.is_empty()),
+        );
+    }
+    if let Ok(path) = std::env::var(file_env) {
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| ServerError::Config(format!("cannot read token file: {e}")))?;
+        out.extend(
+            text.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_string),
+        );
+    }
+    Ok(out)
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {

@@ -17,6 +17,11 @@ pub struct CompactCsr {
 }
 
 impl CompactCsr {
+    pub fn memory_bytes(&self) -> u64 {
+        (self.pointers.len() * 8 + self.dst_ordinals.len() * 4 + self.edge_ordinals.len() * 8)
+            as u64
+    }
+
     pub fn neighbors(&self, src: u32) -> &[(u32, u64)] {
         // reconstructed on demand by EdgeIndex helpers
         let _ = src;
@@ -130,6 +135,14 @@ impl EdgeIndex {
 
     pub fn reverse(&self) -> &CompactCsr {
         self.reverse.get_or_init(|| transpose(&self.forward))
+    }
+
+    pub fn memory_bytes(&self) -> u64 {
+        let mut n = self.forward.memory_bytes();
+        if let Some(rev) = self.reverse.get() {
+            n += rev.memory_bytes();
+        }
+        n
     }
 }
 

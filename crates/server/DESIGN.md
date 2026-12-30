@@ -11,6 +11,7 @@ Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API
 
 ```bash
 cargo test -p overgraph-server
+cargo test -p overgraph-server --test m10
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-server --test pg_smoke
 OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 cargo run -p overgraph-server -- --help
@@ -25,13 +26,14 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 | `src/cli.rs` | 바이너리 인자 파싱(`--help` exit 0, 인자 오류 exit 2, 기동 실패 힌트) |
 | `src/config.rs` | TOML/환경 변수 설정 로드(타깃 DSN은 `url_env`로만 주입, 시크릿 비노출) |
 | `src/bolt/server.rs` | `boltr::server::BoltServer` 빌더 조립, `max_sessions`, `handshake_timeout`, `max_unauthenticated_message_size` 설정 |
-| `src/bolt/auth.rs` | `boltr::AuthValidator` 구현(M6 첫 범위: no-auth, 모든 `LOGON` 자격 증명 수락) |
-| `src/bolt/backend.rs` | `boltr::BoltBackend` 구현(`database`→`target` 해석, 단일 문장 읽기 TX 추적/2번째 `RUN` 거절, `Engine::execute` 연동, 단일 노드 `ROUTE`) |
+| `src/bolt/auth.rs` | `boltr::AuthValidator`. Bolt `LOGON` 비밀번호는 query 토큰. 루프백 `allow_no_auth`만 모든 자격 증명 수락 |
+| `src/bolt/backend.rs` | `boltr::BoltBackend` 구현(`database`→`target` 해석, 단일 문장 읽기 TX 추적/2번째 `RUN` 거절, `Engine::execute_with_cancel` 연동, 단일 노드 `ROUTE`) |
 | `src/bolt/values.rs` | `TargetValue` → `boltr::BoltValue`(PackStream) 변환 |
-| `src/http/mod.rs` | `axum` 라우터(`/health`, `/api/meta`, `/api/databases`) 및 공통 에러 매핑 |
+| `src/http/mod.rs` | `axum` 라우터(`/health`, `/readyz`, `/metrics`, `/api/meta`, `/api/databases`) 및 공통 에러 매핑 |
 | `src/http/meta.rs` | `/api/meta` CRUD 핸들러(`CatalogStore` 단일 쓰기 트랜잭션) |
 | `src/http/databases.rs` | `/api/databases` 목록 및 물리 테이블/컬럼 조회 핸들러 |
-| `src/http/health.rs` | `/health` 헬스체크 응답 |
+| `src/http/health.rs` | `/health`·`/readyz`·`/metrics` |
+| `src/ops.rs` | 백그라운드 readiness, 메트릭, 종료 플래그 |
 
 ## 설정
 
@@ -53,36 +55,43 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 | `OVERGRAPH_EAGER_REVERSE` | 세대 로드 시 역방향 CSC를 미리 전치. 기본 false |
 | `OVERGRAPH_BOLT_MAX_CONNS` | Bolt 동시 연결 수 상한 |
 | `OVERGRAPH_POOL_MAX` | 타깃별 `sqlx` 커넥션 풀 상한 |
+| `OVERGRAPH_QUERY_TOKENS` / `_FILE` | query 토큰. 쉼표 목록 또는 파일 한 줄에 하나 |
+| `OVERGRAPH_ADMIN_TOKENS` / `_FILE` | admin 토큰. 매핑 쓰기와 column sample |
+| `OVERGRAPH_ALLOW_NO_AUTH` | 루프백 개발 no-auth. 비루프백 listen에서는 거절 |
+| `OVERGRAPH_BOLT_ADVERTISE_ADDR` | 클라이언트 재접속 `host:port`. 비루프백 Bolt listen이면 필수 |
+| `OVERGRAPH_BOLT_TLS_CERT` / `_KEY` | Bolt TLS PEM. 비루프백이면 필수 |
+| `OVERGRAPH_HTTP_TLS_CERT` / `_KEY` | 관리 HTTP TLS PEM. 설정 시에만 TLS |
+| `OVERGRAPH_OPS_LISTEN` | `/health`·`/readyz`·`/metrics` 전용 listen. 있으면 관리 listen에서 뺀다 |
+| `OVERGRAPH_MAX_CONCURRENT_QUERIES` | 동시 질의 상한 |
+| `OVERGRAPH_SHUTDOWN_TIMEOUT_MS` | SIGTERM 이후 진행 질의 대기 상한 |
 
 ## Bolt 내부 설계 (`src/bolt/`)
 
 - **프레임워크 및 프로토콜**: `boltr 0.3.1`(MIT/Apache-2.0, MSRV 1.91)의 `BoltServer`가 TCP 리스너, Bolt 5.1–5.4 협상(4.4 거절), PackStream/청크 프레이밍, 연결 상태 머신(`Negotiation`/`Authentication`/`Ready`/`Streaming`/`TxReady`/`TxStreaming`/`Failed`/`Defunct`), `PULL {n}` 청킹, `DISCARD`, `FAILED`→`RESET`→`IGNORED`, `TELEMETRY`, `GOODBYE`, `handshake_timeout`, `max_unauthenticated_message_size`(64 KiB)를 처리한다. HydraDB `bolt-server` 코드는 쓰지 않는다.
-- **인증 (`auth.rs`)**: 현재 구현은 no-auth다. M10에서 query/admin 토큰 검증기로 교체한다. Bolt `LOGON`은 query 토큰이다. 토큰은 파일 또는 환경 변수. 역할마다 복수 토큰을 허용해 로테이션한다. 루프백 listen만 설정으로 no-auth를 남긴다.
+- **인증 (`auth.rs`)**: Bolt `LOGON` 비밀번호 필드는 query 토큰이다. admin 토큰도 Bolt 질의에 쓸 수 있다. 토큰은 파일 또는 환경 변수. 역할마다 복수 토큰을 허용해 로테이션한다. 루프백 listen만 `allow_no_auth`로 no-auth를 남긴다. 거절 메시지에 토큰을 넣지 않는다.
 - **백엔드 (`backend.rs`)**:
-  - `ROUTE`: 단일 노드 라우팅 테이블. 현재 구현은 listen `local_addr()`를 넣고 `WRITE`/`READ`/`ROUTE`를 반환한다. M10 advertise 주소는 설정 `OVERGRAPH_BOLT_ADVERTISE_ADDR`(`host:port`)다. `0.0.0.0` bind 주소를 광고하지 않는다. `WRITE` 역할은 서버가 쓰기를 받아서가 아니라, 공식 드라이버 `execute_query`가 라우팅 테이블에서 WRITE 엔드포인트를 찾기 때문에 같은 읽기 주소를 내려준다.
+  - `ROUTE`: 단일 노드 라우팅 테이블. advertise 주소는 설정 `OVERGRAPH_BOLT_ADVERTISE_ADDR`(`host:port`)다. 루프백이고 advertise가 없으면 bind된 loopback `host:port`를 쓴다. `0.0.0.0` bind 주소를 광고하지 않는다. `WRITE` 역할은 서버가 쓰기를 받아서가 아니라, 공식 드라이버 `execute_query`가 라우팅 테이블에서 WRITE 엔드포인트를 찾기 때문에 같은 읽기 주소를 내려준다.
   - `database` 파라미터로 `target`을 선택한다(생략 시 `default_target`, 미설정 또는 미등록 타깃이면 실패 응답).
   - Auto-commit 읽기 및 단일 문장 읽기 트랜잭션(Neo4j `execute_query`/`execute_read` 호환): `BEGIN` → `RUN`(1회) → `COMMIT`. 같은 TX 내 두 번째 `RUN`과 쓰기 Cypher 요청은 거절한다.
 - **값 변환(`values.rs`)**: 질의 결과 `cell_to_bolt`는 Decimal·Uuid 문자열과 Date/Timestamp/Timestamptz temporal, `collect()` 리스트를 `target_to_bolt`와 같은 규칙으로 보낸다. `bolt_to_target`는 Bolt String을 타깃 String으로 둔다. Bolt 5.1–5.4에는 native UUID가 없어 공식 드라이버가 UUID·Decimal을 문자열로 보낼 수 있다. 그 변환은 서버가 추측하지 않고, 엔진이 매핑 컬럼 `type`을 보고 coerce한다.
 
 ## HTTP 관리 API (`src/http/`)
 
-- `GET /health`
+- `GET /health` · `GET /readyz` · `GET /metrics` (ops listen이 있으면 그쪽으로 이동)
 - `GET /api/meta?kind=` · `GET /api/meta/{kind}/{name}` · `POST /api/meta` · `PUT /api/meta/{kind}/{name}` · `DELETE /api/meta/{kind}/{name}`
 - `GET /api/databases` · `GET /api/databases/{id}/tables?schema=` · `GET /api/databases/{id}/tables/{table}?schema=` · `GET /api/databases/{id}/tables/{table}/columns/{column}/sample?schema=&limit=`
-- 에러 응답 JSON은 `{ "code", "message" }`. HTTP 상태: `validation` 400, `not_found` 404, 내부 오류 500. 로그·에러 응답에는 DSN/비밀번호를 싣지 않는다.
+- 에러 응답 JSON은 `{ "code", "message" }`. HTTP 상태: `validation` 400, `unauthorized` 401, `not_found` 404, 내부 오류 500. 로그·에러 응답에는 DSN/비밀번호/토큰을 싣지 않는다.
+- **`/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. `sample_enabled` 기본 true. sample과 매핑 쓰기는 admin Bearer. 응답에 물리 SQL·DSN 없음.
+- **`/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`. 조회는 query 또는 admin 토큰.
+- **Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`. ops listen에는 kubelet·스크래퍼 Host를 위해 적용하지 않는다.
+- **오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. introspect 실패는 일반 `internal error`다.
+- **인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
+- **advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소. Bolt listen이 루프백이 아니고 advertise가 없으면 `Config::load`가 실패한다.
+- **운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 뺀다. `/readyz`는 카탈로그와 default target(없으면 구성된 타깃) 풀·`current` 세대. 준비 상태는 기동 시 한 번, 이후 백그라운드에서 갱신한다. 종료 중이면 실패.
+- **취소**: timeout은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인하고 주기적으로 yield한다. Postgres는 `statement_timeout`이 서버 측 상한이다. `boltr 0.3.1`는 `execute().await`가 끝난 뒤에야 다음 메시지를 읽으므로, 같은 연결의 실행 중 `RESET`과 연결 종료는 M10 성공 조건이 아니다.
+- **수명**: SIGTERM → `/readyz` 실패 → 신규 수락 중단 → 진행 질의 대기 상한 → 종료.
+- **관측**: `tracing`. 토큰·DSN·질의 텍스트·파라미터를 기본 필드에 넣지 않음. 느린 질의는 기간·target·generation만. `/metrics`는 Prometheus, 히스토그램 이름은 `_seconds`. `index_memory_bytes`·`generation_age_seconds`를 둔다.
 
 ## 이후 (구현 전 설계)
 
-M9–M12에서 코드를 넣기 전에 이 절을 구현 설계로 옮긴다. 지금은 계획만 고정한다.
-
-- **`/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. `sample_enabled` 기본 true. `OVERGRAPH_ADMIN_TOKENS`가 있으면 sample은 admin Bearer만 받는다. 토큰이 비어 있으면 루프백 개발만 허용하고, 비루프백 강제는 M10이다. 응답에 물리 SQL·DSN 없음.
-- **`/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`. 쓰기 admin 토큰은 M10.
-- **Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`.
-- **오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. introspect 실패는 일반 `internal error`다.
-- **M10 인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
-- **M10 advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소. Bolt listen이 루프백이 아니고 advertise가 없으면 `Config::load`가 실패한다.
-- **M10 운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 빼며, 관리 HTTP를 Ingress에 올릴 때 이 분리를 켠다. `/readyz`는 카탈로그와 default target 풀·`current` 세대. 준비 상태는 백그라운드에서 갱신한다.
-- **M10 취소**: timeout은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인하고, CPU 구간은 `spawn_blocking` 또는 yield로 넘긴다. Postgres는 `statement_timeout`이 서버 측 상한이다. `boltr 0.3.1` `connection.rs`는 `handle_run`에서 `execute().await`가 끝난 뒤에야 다음 메시지를 읽으므로, 같은 연결의 실행 중 `RESET`과 연결 종료는 `reset_session`을 호출하지 않는다. `execute` 이후 `PULL` 중의 `RESET`과 그다음 `reset_session`은 세션 정리에 쓴다.
-- **M10 수명**: SIGTERM → `/readyz` 실패 → 신규 Bolt 거절 → 진행 질의 대기 상한 → 종료.
-- **M10 관측**: `tracing` JSON 또는 텍스트. 토큰·DSN·질의 파라미터를 기본 필드에 넣지 않음. `/metrics`에 인덱스 메모리와 세대 나이를 둔다.
 - **M12**: 별도 listen의 HTTP 질의 라우터. query 토큰. Bolt 백엔드와 같은 `Engine::execute`.

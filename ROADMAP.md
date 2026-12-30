@@ -188,18 +188,18 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 성공: 루프백이 아닌 배포에서 토큰 없이 Bolt/관리 HTTP에 붙지 못하고, TLS를 켠 공식 드라이버가 advertise 주소로 질의하며, `/readyz`가 준비 상태를 구분하고, 예산 초과는 실패하며, timeout과 다른 세션·`/health`가 CPU 질의에 막히지 않는다. `boltr 0.3.1`에서 같은 연결의 실행 중 `RESET`과 연결 종료는 `execute`가 끝난 뒤에야 읽힌다.
 
-- [ ] D15·D19: query/admin 토큰. 파일 또는 환경 변수. 로그·에러에 토큰을 넣지 않음. 루프백만 개발용 no-auth 허용. 역할마다 복수 토큰
-- [ ] D16: Bolt TLS(`boltr` `tls` feature). 인증서·키 경로 설정. 평문 `bolt://`는 루프백 개발만
-- [ ] 관리 HTTP TLS(인증서 설정 시). Host allowlist와 함께
-- [ ] `OVERGRAPH_BOLT_ADVERTISE_ADDR`는 클라이언트가 재접속할 `host:port`다. bind 주소 `0.0.0.0`을 ROUTE에 넣지 않는다. Bolt listen이 루프백이 아니고 advertise가 비어 있으면 `Config::load`에서 기동을 거절한다
-- [ ] D22: `GET /health`·`GET /readyz`는 비인증. `/metrics`는 비인증·클러스터 내부 전용. 관리 HTTP가 공개되면 ops listen을 분리한다. `/api/*`는 토큰. `/metrics`는 Prometheus, 히스토그램 단위는 이름에
-- [ ] D21: `/readyz` 정책과 백그라운드 준비 검사. 종료 중이면 실패
-- [ ] 엔진 탐색·평가 CPU 구간은 `spawn_blocking`으로 넘기거나 주기적으로 yield한다. timeout 시 취소 플래그를 세우고 CPU 루프가 본다. 이미 실행 중인 Postgres SELECT의 상한은 `statement_timeout`이다. 예산 초과는 절단 성공이 아니라 실패
-- [ ] `boltr 0.3.1` `message_loop`는 `execute().await`가 끝난 뒤에 다음 프레임을 읽는다. 같은 연결에서 실행 중 `RESET`·연결 종료로 질의를 끊는 것은 M10 성공 조건이 아니다. `execute`가 끝난 뒤 `PULL` 중의 `RESET`은 세션을 정리한다. `interrupt`는 `boltr` 0.5.1에 있고 rust-version 1.100이라 D16을 유지한다
-- [ ] SIGTERM 시 신규 수락 중단, 진행 중 질의는 상한 시간 안에 끝낸 뒤 종료
-- [ ] 구조화 로그(`tracing`). 질의 텍스트·파라미터 기본 비기록. 느린 질의는 기간·target·generation만
-- [ ] 동시 질의 상한. 타깃 풀 대기·`acquire_timeout`·Bolt `max_sessions`를 설정으로 노출
-- [ ] `/metrics`에 `index_memory_bytes`·`generation_age_seconds`를 둔다
+- [x] D15·D19: query/admin 토큰. 파일 또는 환경 변수. 로그·에러에 토큰을 넣지 않음. 루프백만 개발용 no-auth 허용. 역할마다 복수 토큰
+- [x] D16: Bolt TLS(`boltr` `tls` feature). 인증서·키 경로 설정. 평문 `bolt://`는 루프백 개발만
+- [x] 관리 HTTP TLS(인증서 설정 시). Host allowlist와 함께
+- [x] `OVERGRAPH_BOLT_ADVERTISE_ADDR`는 클라이언트가 재접속할 `host:port`다. bind 주소 `0.0.0.0`을 ROUTE에 넣지 않는다. Bolt listen이 루프백이 아니고 advertise가 비어 있으면 `Config::load`에서 기동을 거절한다
+- [x] D22: `GET /health`·`GET /readyz`는 비인증. `/metrics`는 비인증·클러스터 내부 전용. 관리 HTTP가 공개되면 ops listen을 분리한다. `/api/*`는 토큰. `/metrics`는 Prometheus, 히스토그램 단위는 이름에
+- [x] D21: `/readyz` 정책과 백그라운드 준비 검사. 종료 중이면 실패
+- [x] 엔진 탐색·평가 CPU 구간은 `spawn_blocking`으로 넘기거나 주기적으로 yield한다. timeout 시 취소 플래그를 세우고 CPU 루프가 본다. 이미 실행 중인 Postgres SELECT의 상한은 `statement_timeout`이다. 예산 초과는 절단 성공이 아니라 실패
+- [x] `boltr 0.3.1` `message_loop`는 `execute().await`가 끝난 뒤에 다음 프레임을 읽는다. 같은 연결에서 실행 중 `RESET`·연결 종료로 질의를 끊는 것은 M10 성공 조건이 아니다. `execute`가 끝난 뒤 `PULL` 중의 `RESET`은 세션을 정리한다. `interrupt`는 `boltr` 0.5.1에 있고 rust-version 1.100이라 D16을 유지한다
+- [x] SIGTERM 시 신규 수락 중단, 진행 중 질의는 상한 시간 안에 끝낸 뒤 종료
+- [x] 구조화 로그(`tracing`). 질의 텍스트·파라미터 기본 비기록. 느린 질의는 기간·target·generation만
+- [x] 동시 질의 상한. 타깃 풀 대기·`acquire_timeout`·Bolt `max_sessions`를 설정으로 노출
+- [x] `/metrics`에 `index_memory_bytes`·`generation_age_seconds`를 둔다
 
 ### M11 — 출하 패키지와 배포
 

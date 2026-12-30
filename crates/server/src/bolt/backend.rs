@@ -1,6 +1,7 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use boltr::error::BoltError;
 use boltr::server::{
@@ -8,11 +9,12 @@ use boltr::server::{
     SessionConfig, SessionHandle, SessionProperty, TransactionHandle,
 };
 use boltr::types::{BoltDict, BoltValue};
-use overgraph_engine::Engine;
-use tokio::sync::Mutex;
+use overgraph_engine::{Cancel, Engine};
+use tokio::sync::{Mutex, Semaphore};
 use uuid::Uuid;
 
 use crate::bolt::values::{bolt_to_target, cell_to_bolt};
+use crate::ops::Metrics;
 
 pub struct TargetRuntime {
     pub engine: Engine,
@@ -31,9 +33,12 @@ struct TxState {
 pub struct OvergraphBackend {
     pub targets: HashMap<String, TargetRuntime>,
     pub default_target: Option<String>,
-    pub advertise: SocketAddr,
+    pub advertise: String,
     pub max_rows: usize,
     pub timeout: Duration,
+    pub slots: Arc<Semaphore>,
+    pub shutting_down: Arc<AtomicBool>,
+    pub metrics: Arc<Metrics>,
     sessions: Mutex<HashMap<String, SessionState>>,
 }
 
@@ -41,9 +46,12 @@ impl OvergraphBackend {
     pub fn new(
         targets: HashMap<String, TargetRuntime>,
         default_target: Option<String>,
-        advertise: SocketAddr,
+        advertise: String,
         max_rows: usize,
         timeout: Duration,
+        max_concurrent: usize,
+        shutting_down: Arc<AtomicBool>,
+        metrics: Arc<Metrics>,
     ) -> Self {
         Self {
             targets,
@@ -51,6 +59,9 @@ impl OvergraphBackend {
             advertise,
             max_rows,
             timeout,
+            slots: Arc::new(Semaphore::new(max_concurrent.max(1))),
+            shutting_down,
+            metrics,
             sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -177,6 +188,9 @@ impl BoltBackend for OvergraphBackend {
             )
         };
         let _ = already_ran;
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return Err(query_err("server is shutting down"));
+        }
         let runtime = self
             .targets
             .get(&target)
@@ -185,11 +199,37 @@ impl BoltBackend for OvergraphBackend {
         for (k, v) in parameters {
             params.insert(k.clone(), bolt_to_target(v).map_err(query_err)?);
         }
-        let exec = runtime.engine.execute(&target, query, params);
-        let output = tokio::time::timeout(self.timeout, exec)
-            .await
-            .map_err(|_| query_err("query timeout"))?
-            .map_err(|e| query_err(e.to_string()))?;
+        let _permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| query_err("too many concurrent queries"))?;
+        let cancel = Cancel::new();
+        let started = Instant::now();
+        self.metrics.begin_query();
+        let generation = runtime.engine.generation_id(&target).unwrap_or_default();
+        let exec = runtime
+            .engine
+            .execute_with_cancel(&target, query, params, cancel.clone());
+        tokio::pin!(exec);
+        let result = tokio::select! {
+            res = &mut exec => res.map_err(|e| query_err(e.to_string())),
+            _ = tokio::time::sleep(self.timeout) => {
+                cancel.cancel();
+                Err(query_err("query timeout"))
+            }
+        };
+        let elapsed = started.elapsed().as_secs_f64();
+        self.metrics.end_query(elapsed, result.is_ok());
+        if elapsed >= 1.0 {
+            tracing::info!(
+                duration_ms = (elapsed * 1000.0) as u64,
+                target,
+                generation,
+                "slow query"
+            );
+        }
+        let output = result?;
         if output.rows.len() > self.max_rows {
             return Err(query_err(format!("row limit {} exceeded", self.max_rows)));
         }
@@ -294,7 +334,7 @@ impl BoltBackend for OvergraphBackend {
         {
             // still return a table so neo4j:// can connect; query path rejects unknown db
         }
-        let addr = self.advertise.to_string();
+        let addr = self.advertise.clone();
         Ok(RoutingTable {
             ttl: 300,
             db,

@@ -32,6 +32,11 @@ impl KeyTable {
     pub fn key(&self, ordinal: u32) -> Option<&[u8]> {
         self.keys.get(ordinal as usize).map(|k| k.as_slice())
     }
+
+    pub fn memory_bytes(&self) -> u64 {
+        let payload: usize = self.keys.iter().map(|k| k.len()).sum();
+        (payload + self.keys.len() * std::mem::size_of::<Vec<u8>>()) as u64
+    }
 }
 
 pub fn write_key_table(path: &Path, table: &KeyTable) -> Result<(), IndexError> {

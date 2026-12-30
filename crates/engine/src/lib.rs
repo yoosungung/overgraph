@@ -1,3 +1,4 @@
+mod cancel;
 mod error;
 mod eval;
 mod parser;
@@ -10,6 +11,7 @@ use overgraph_index::{decode_key, encode_key, GenerationStore, PinnedGeneration}
 use overgraph_target::{hydrate_by_keys, select_start_keys, TargetPool, TargetValue};
 use serde_json::Value;
 
+pub use cancel::Cancel;
 pub use error::EngineError;
 pub use eval::Cell;
 pub use parser::{parse, Statement};
@@ -49,6 +51,8 @@ struct Budget {
     intermediate: usize,
     max_intermediate_rows: usize,
     missing: u64,
+    cancel: cancel::Cancel,
+    steps: usize,
 }
 
 impl Budget {
@@ -61,7 +65,27 @@ impl Budget {
             intermediate: 0,
             max_intermediate_rows: limits.max_intermediate_rows,
             missing: 0,
+            cancel: cancel::current(),
+            steps: 0,
         }
+    }
+
+    fn check_cancel(&self) -> Result<(), EngineError> {
+        if self.cancel.is_cancelled() {
+            Err(EngineError::Execute("query cancelled".into()))
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn cooperate(&mut self) -> Result<(), EngineError> {
+        self.steps = self.steps.saturating_add(1);
+        self.check_cancel()?;
+        if self.steps % 32 == 0 {
+            tokio::task::yield_now().await;
+            self.check_cancel()?;
+        }
+        Ok(())
     }
 
     fn touch(&mut self, key: &[u8]) -> Result<(), EngineError> {
@@ -73,6 +97,7 @@ impl Budget {
     }
 
     fn scan_edge(&mut self) -> Result<(), EngineError> {
+        self.check_cancel()?;
         self.edges += 1;
         if self.edges > self.max_edges {
             return Err(EngineError::Execute("edge scan limit exceeded".into()));
@@ -130,8 +155,42 @@ impl Engine {
         cypher: &str,
         params: HashMap<String, TargetValue>,
     ) -> Result<QueryOutput, EngineError> {
+        self.execute_with_cancel(target, cypher, params, Cancel::none())
+            .await
+    }
+
+    pub async fn execute_with_cancel(
+        &self,
+        target: &str,
+        cypher: &str,
+        params: HashMap<String, TargetValue>,
+        cancel: Cancel,
+    ) -> Result<QueryOutput, EngineError> {
+        cancel::QUERY_CANCEL
+            .scope(cancel, self.execute_inner(target, cypher, params))
+            .await
+    }
+
+    pub fn generation_id(&self, target: &str) -> Result<String, EngineError> {
+        Ok(self.generations.pin(target)?.generation_id.clone())
+    }
+
+    pub fn index_stats(&self, target: &str) -> Result<(u64, u64), EngineError> {
+        let pinned = self.generations.pin(target)?;
+        Ok((pinned.memory_bytes(), pinned.age_seconds()))
+    }
+
+    async fn execute_inner(
+        &self,
+        target: &str,
+        cypher: &str,
+        params: HashMap<String, TargetValue>,
+    ) -> Result<QueryOutput, EngineError> {
         let stmt = parse(cypher)?;
         let pinned = self.generations.pin(target)?;
+        if cancel::current().is_cancelled() {
+            return Err(EngineError::Execute("query cancelled".into()));
+        }
         let mut missing = 0u64;
         let out = if stmt.arms.len() == 1 {
             execute_pattern(
@@ -313,6 +372,7 @@ async fn execute_hop(
             for (dst, edge_ord) in pairs {
                 budget.scan_edge()?;
                 budget.intermediate_row()?;
+                budget.cooperate().await?;
                 hops.push((dst, ord, edge_ord));
             }
         }
@@ -336,6 +396,7 @@ async fn execute_hop(
             for (dst, edge_ord) in pairs {
                 budget.scan_edge()?;
                 budget.intermediate_row()?;
+                budget.cooperate().await?;
                 hops.push((ord, dst, edge_ord));
             }
         }
@@ -845,6 +906,7 @@ async fn execute_chain(
             for (dst, edge_ord) in pairs {
                 budget.scan_edge()?;
                 budget.intermediate_row()?;
+                budget.cooperate().await?;
                 expanded.push((dst, row.clone(), edge_ord));
             }
         }
@@ -965,7 +1027,9 @@ async fn execute_varlen(
             rel.min_hops,
             rel.max_hops,
             limits.max_frontier,
-        )?;
+            &mut budget,
+        )
+        .await?;
         for dst in reached {
             budget.intermediate_row()?;
             pairs.push((start, dst));
@@ -1026,13 +1090,14 @@ async fn execute_varlen(
     })
 }
 
-fn reachability(
+async fn reachability(
     edge_index: &overgraph_index::EdgeIndex,
     dir: Dir,
     start: u32,
     min_hops: u32,
     max_hops: u32,
     max_frontier: usize,
+    budget: &mut Budget,
 ) -> Result<Vec<u32>, EngineError> {
     let mut result_seen = std::collections::HashSet::new();
     let mut frontier = vec![start];
@@ -1049,6 +1114,8 @@ fn reachability(
                 edge_index.forward.expand(src)
             };
             for (dst, _) in pairs {
+                budget.scan_edge()?;
+                budget.cooperate().await?;
                 if next_seen.insert(dst) {
                     next.push(dst);
                     if hop >= min_hops {
@@ -1574,6 +1641,7 @@ async fn match_hop(
                 }
                 budget.scan_edge()?;
                 budget.intermediate_row()?;
+                budget.cooperate().await?;
                 hops.push((dst, ord, edge_ord));
             }
         }
@@ -1606,6 +1674,7 @@ async fn match_hop(
                 }
                 budget.scan_edge()?;
                 budget.intermediate_row()?;
+                budget.cooperate().await?;
                 hops.push((ord, dst, edge_ord));
             }
         }

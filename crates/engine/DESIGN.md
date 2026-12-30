@@ -14,6 +14,7 @@ cargo test -p overgraph-engine
 cargo test -p overgraph-engine --test m7
 cargo test -p overgraph-engine --test m8
 cargo test -p overgraph-engine --test m85
+cargo test -p overgraph-engine --test m10
 cargo test -p overgraph-engine --test cypher_suite
 ```
 
@@ -30,7 +31,8 @@ cargo test -p overgraph-engine --test cypher_suite
 | `src/hydrate.rs` | `target` 청킹 수화 호출, `max_hydrate_keys` 상한, 누락 행 drop + 경고 |
 | `src/eval.rs` | Cypher 3-valued NULL 논리 평가, 집계(`count`/`sum`/`avg`/`collect`)와 비집계 항목 암시적 그룹핑, `DISTINCT`, 정렬, 페이징 |
 | `src/limits.rs` | `max_rows`, `max_frontier`, `max_hydrate_keys`, `max_edges`, `max_intermediate_rows`, `timeout` 예산 타입 |
-| `src/lib.rs` | 공개 `Engine::execute(target, cypher, params)` 엔트리 및 `QueryOutput` |
+| `src/lib.rs` | 공개 `Engine::execute` / `execute_with_cancel` 엔트리 및 `QueryOutput` |
+| `src/cancel.rs` | 질의 취소 플래그. CPU 루프가 보고 yield한다 |
 
 ## 파서 범위 (`parser/`)
 
@@ -86,3 +88,6 @@ cargo test -p overgraph-engine --test cypher_suite
    - 수화할 고유 키 수가 `max_hydrate_keys`를 넘으면 거절한다.
    - ETL 도중 구세대 키가 타깃에서 사라진 경우 해당 결과 행을 제외하고 경고 로그/카운터를 남긴다.
    - 필터 평가에는 Cypher 3-valued logic(`True`/`False`/`Unknown`)을 적용한다(`NOT Unknown == Unknown`).
+6. **취소·yield (M10)**:
+   - `Engine::execute_with_cancel`은 질의별 취소 플래그를 task-local로 둔다. timeout은 플래그를 세운다.
+   - 탐색·예산 루프는 플래그를 확인하고 주기적으로 `yield_now`한다. 취소되면 부분 행을 성공으로 돌려주지 않는다.

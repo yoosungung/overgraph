@@ -98,6 +98,24 @@ impl TargetPool {
         Ok(Self::Postgres(pool))
     }
 
+    pub async fn ping(&self) -> Result<(), TargetError> {
+        match self {
+            Self::Sqlite(pool) => {
+                sqlx::query("SELECT 1")
+                    .execute(pool)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+            }
+            Self::Postgres(pool) => {
+                sqlx::query("SELECT 1")
+                    .execute(pool)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn begin_build_scan(&self) -> Result<BuildScan, TargetError> {
         match self {
             Self::Sqlite(pool) => {
