@@ -68,17 +68,17 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 
 - `GET /health`
 - `GET /api/meta?kind=` · `GET /api/meta/{kind}/{name}` · `POST /api/meta` · `PUT /api/meta/{kind}/{name}` · `DELETE /api/meta/{kind}/{name}`
-- `GET /api/databases` · `GET /api/databases/{id}/tables` · `GET /api/databases/{id}/tables/{table}`
+- `GET /api/databases` · `GET /api/databases/{id}/tables?schema=` · `GET /api/databases/{id}/tables/{table}?schema=` · `GET /api/databases/{id}/tables/{table}/columns/{column}/sample?schema=&limit=`
 - 에러 응답 JSON은 `{ "code", "message" }`. HTTP 상태: `validation` 400, `not_found` 404, 내부 오류 500. 로그·에러 응답에는 DSN/비밀번호를 싣지 않는다.
 
 ## 이후 (구현 전 설계)
 
 M9–M12에서 코드를 넣기 전에 이 절을 구현 설계로 옮긴다. 지금은 계획만 고정한다.
 
-- **M9 `/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. `sample_enabled` 기본 true, 호출은 admin. 응답에 물리 SQL·DSN 없음.
-- **M9 `/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`. 쓰기는 admin 토큰.
-- **M9 Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`.
-- **M9 오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. 현재 introspect 실패는 일반 `internal error`다.
+- **`/api/databases`**: 목록·describe·sample에 `?schema=`. sample은 `SELECT` 한 컬럼, NULL 제외, `limit` 기본값은 설정 `sample_limit`. `sample_enabled` 기본 true. `OVERGRAPH_ADMIN_TOKENS`가 있으면 sample은 admin Bearer만 받는다. 토큰이 비어 있으면 루프백 개발만 허용하고, 비루프백 강제는 M10이다. 응답에 물리 SQL·DSN 없음.
+- **`/api/meta?kind=`**: `table|view|node|edge` 외에는 400 `validation`. 쓰기 admin 토큰은 M10.
+- **Host allowlist**: HTTP 관리 리스너. 기본 loopback. 추가 호스트는 TOML/`OVERGRAPH_ALLOWED_HOSTS`.
+- **오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. introspect 실패는 일반 `internal error`다.
 - **M10 인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
 - **M10 advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소. Bolt listen이 루프백이 아니고 advertise가 없으면 `Config::load`가 실패한다.
 - **M10 운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 빼며, 관리 HTTP를 Ingress에 올릴 때 이 분리를 켠다. `/readyz`는 카탈로그와 default target 풀·`current` 세대. 준비 상태는 백그라운드에서 갱신한다.

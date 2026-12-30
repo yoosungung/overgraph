@@ -491,29 +491,87 @@ pub struct ColumnInfo {
     pub nullable: bool,
 }
 
-pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<String>, TargetError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableInfo {
+    pub schema: String,
+    pub name: String,
+}
+
+impl TableInfo {
+    pub fn qualified_name(&self) -> String {
+        if self.schema.is_empty() || self.schema == "main" {
+            self.name.clone()
+        } else {
+            format!("{}.{}", self.schema, self.name)
+        }
+    }
+}
+
+pub async fn introspect_tables(pool: &TargetPool) -> Result<Vec<TableInfo>, TargetError> {
+    introspect_tables_in(pool, None).await
+}
+
+pub async fn introspect_tables_in(
+    pool: &TargetPool,
+    schema: Option<&str>,
+) -> Result<Vec<TableInfo>, TargetError> {
     match pool {
         TargetPool::Sqlite(p) => {
+            if let Some(schema) = schema {
+                if schema != "main" {
+                    return Ok(Vec::new());
+                }
+            }
             let rows = sqlx::query(
                 "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name",
             )
             .fetch_all(p)
             .await
             .map_err(|e| TargetError::Query(e.to_string()))?;
-            Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
+            Ok(rows
+                .iter()
+                .map(|r| TableInfo {
+                    schema: "main".into(),
+                    name: r.get::<String, _>(0),
+                })
+                .collect())
         }
         TargetPool::Postgres(p) => {
-            let rows = sqlx::query(
-                "SELECT n.nspname || '.' || c.relname
-                 FROM pg_class c
-                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                 WHERE c.relkind IN ('r', 'p', 'v', 'm')
-                 ORDER BY 1",
-            )
-            .fetch_all(p)
-            .await
+            let rows = if let Some(schema) = schema {
+                assert_ident(schema)?;
+                sqlx::query(
+                    "SELECT n.nspname, c.relname
+                     FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE c.relkind IN ('r', 'p', 'v', 'm')
+                       AND n.nspname = $1
+                       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                     ORDER BY 1, 2",
+                )
+                .bind(schema)
+                .fetch_all(p)
+                .await
+            } else {
+                sqlx::query(
+                    "SELECT n.nspname, c.relname
+                     FROM pg_class c
+                     JOIN pg_namespace n ON n.oid = c.relnamespace
+                     WHERE c.relkind IN ('r', 'p', 'v', 'm')
+                       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                       AND n.nspname NOT LIKE 'pg_toast%'
+                     ORDER BY 1, 2",
+                )
+                .fetch_all(p)
+                .await
+            }
             .map_err(|e| TargetError::Query(e.to_string()))?;
-            Ok(rows.iter().map(|r| r.get::<String, _>(0)).collect())
+            Ok(rows
+                .iter()
+                .map(|r| TableInfo {
+                    schema: r.get::<String, _>(0),
+                    name: r.get::<String, _>(1),
+                })
+                .collect())
         }
     }
 }
@@ -522,7 +580,16 @@ pub async fn introspect_table_columns(
     pool: &TargetPool,
     table: &str,
 ) -> Result<Vec<ColumnInfo>, TargetError> {
-    let (schema, name) = split_table(table);
+    introspect_table_columns_in(pool, table, None).await
+}
+
+pub async fn introspect_table_columns_in(
+    pool: &TargetPool,
+    table: &str,
+    schema: Option<&str>,
+) -> Result<Vec<ColumnInfo>, TargetError> {
+    let (parsed_schema, name) = split_table(table);
+    let schema = schema.or(parsed_schema);
     match pool {
         TargetPool::Sqlite(p) => {
             assert_ident(name)?;
@@ -568,6 +635,64 @@ pub async fn introspect_table_columns(
                     nullable: r.get::<String, _>("is_nullable") == "YES",
                 })
                 .collect())
+        }
+    }
+}
+
+pub async fn sample_column(
+    pool: &TargetPool,
+    schema: Option<&str>,
+    table: &str,
+    column: &str,
+    limit: usize,
+) -> Result<Vec<TargetValue>, TargetError> {
+    let (parsed_schema, name) = split_table(table);
+    let schema = schema.or(parsed_schema);
+    assert_ident(name)?;
+    assert_ident(column)?;
+    let limit = limit.clamp(1, 1000) as i64;
+    match pool {
+        TargetPool::Sqlite(p) => {
+            if let Some(schema) = schema {
+                if schema != "main" {
+                    return Err(TargetError::validation("sqlite schema must be main"));
+                }
+            }
+            let sql = format!(
+                "SELECT DISTINCT {} FROM {} WHERE {} IS NOT NULL LIMIT {limit}",
+                quote_sqlite(column),
+                quote_sqlite(name),
+                quote_sqlite(column)
+            );
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .fetch_all(p)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+            rows.iter()
+                .map(|r| {
+                    crate::decode::decode_sqlite_row(r, &[column.to_string()]).map(|v| v[0].clone())
+                })
+                .collect()
+        }
+        TargetPool::Postgres(p) => {
+            let schema = schema.unwrap_or("public");
+            assert_ident(schema)?;
+            let sql = format!(
+                "SELECT DISTINCT \"{}\" FROM \"{}\".\"{}\" WHERE \"{}\" IS NOT NULL LIMIT {limit}",
+                column.replace('"', "\"\""),
+                schema.replace('"', "\"\""),
+                name.replace('"', "\"\""),
+                column.replace('"', "\"\"")
+            );
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .fetch_all(p)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+            rows.iter()
+                .map(|r| {
+                    crate::decode::decode_pg_row(r, &[column.to_string()]).map(|v| v[0].clone())
+                })
+                .collect()
         }
     }
 }

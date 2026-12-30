@@ -47,11 +47,15 @@ async fn dart_puppy_officer_query_matches_sql() {
         .unwrap();
     let tables = introspect_tables(&pool).await.unwrap();
     assert!(
-        tables.iter().any(|n| n == "dart.organization_v"),
+        tables
+            .iter()
+            .any(|n| n.schema == "dart" && n.name == "organization_v"),
         "{tables:?}"
     );
     assert!(
-        tables.iter().any(|n| n == "dart.fs_bs_summary"),
+        tables
+            .iter()
+            .any(|n| n.schema == "dart" && n.name == "fs_bs_summary"),
         "{tables:?}"
     );
 
@@ -155,6 +159,10 @@ async fn dart_puppy_officer_query_matches_sql() {
         timeout_ms: 120_000,
         acquire_timeout_ms: 120_000,
         eager_reverse: false,
+        sample_enabled: true,
+        sample_limit: 20,
+        allowed_hosts: vec!["127.0.0.1".into(), "localhost".into(), "::1".into()],
+        admin_tokens: vec![],
         bolt_max_conns: 8,
         pool_max: 4,
         targets: vec![TargetConfig {
@@ -192,7 +200,7 @@ async fn dart_puppy_officer_query_matches_sql() {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|v| v["name"].as_str().map(str::to_string))
+        .filter_map(|v| Some(format!("{}.{}", v["schema"].as_str()?, v["name"].as_str()?)))
         .collect();
     assert!(
         names.iter().any(|n| n == "dart.organization_v"),

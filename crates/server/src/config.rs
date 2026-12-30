@@ -27,6 +27,10 @@ pub struct Config {
     pub timeout_ms: u64,
     pub acquire_timeout_ms: u64,
     pub eager_reverse: bool,
+    pub sample_enabled: bool,
+    pub sample_limit: usize,
+    pub allowed_hosts: Vec<String>,
+    pub admin_tokens: Vec<String>,
     pub bolt_max_conns: usize,
     pub pool_max: u32,
     pub targets: Vec<TargetConfig>,
@@ -47,6 +51,9 @@ struct FileConfig {
     timeout_ms: Option<u64>,
     acquire_timeout_ms: Option<u64>,
     eager_reverse: Option<bool>,
+    sample_enabled: Option<bool>,
+    sample_limit: Option<usize>,
+    allowed_hosts: Option<Vec<String>>,
     bolt_max_conns: Option<usize>,
     pool_max: Option<u32>,
     targets: Option<Vec<FileTarget>>,
@@ -75,6 +82,9 @@ impl Config {
             timeout_ms: None,
             acquire_timeout_ms: None,
             eager_reverse: None,
+            sample_enabled: None,
+            sample_limit: None,
+            allowed_hosts: None,
             bolt_max_conns: None,
             pool_max: None,
             targets: None,
@@ -171,6 +181,31 @@ impl Config {
             eager_reverse: env_parse("OVERGRAPH_EAGER_REVERSE")?
                 .or(file.eager_reverse)
                 .unwrap_or(false),
+            sample_enabled: env_parse("OVERGRAPH_SAMPLE_ENABLED")?
+                .or(file.sample_enabled)
+                .unwrap_or(true),
+            sample_limit: env_parse("OVERGRAPH_SAMPLE_LIMIT")?
+                .or(file.sample_limit)
+                .unwrap_or(20),
+            admin_tokens: std::env::var("OVERGRAPH_ADMIN_TOKENS")
+                .ok()
+                .map(|s| {
+                    s.split(',')
+                        .map(|h| h.trim().to_string())
+                        .filter(|h| !h.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            allowed_hosts: std::env::var("OVERGRAPH_ALLOWED_HOSTS")
+                .ok()
+                .map(|s| {
+                    s.split(',')
+                        .map(|h| h.trim().to_string())
+                        .filter(|h| !h.is_empty())
+                        .collect()
+                })
+                .or(file.allowed_hosts)
+                .unwrap_or_else(|| vec!["127.0.0.1".into(), "localhost".into(), "::1".into()]),
             bolt_max_conns: env_parse("OVERGRAPH_BOLT_MAX_CONNS")?
                 .or(file.bolt_max_conns)
                 .unwrap_or(256),

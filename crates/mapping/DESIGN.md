@@ -49,7 +49,7 @@ cargo test -p overgraph-mapping
 2. **전체 연결 검증** (반영 후 전체 문서 집합 기준):
    - `(kind, name)` 중복 금지.
    - `table.fk.references.table` 존재 및 동일 `target` 확인.
-   - SQLite 타깃 `table.schema == "main"`은 **현재 컴파일**(`qualify_table`)에서 강제한다. 연결 검증에서 거절하는 일은 M9에서 맞춘다.
+   - SQLite 타깃 `table.schema`는 `"main"`이어야 한다. 컴파일(`qualify_table`)과 서버 등록 검증이 같이 거절한다.
    - `view.sources`의 `table` 존재, `alias` 중복 금지, 모든 leaf table의 `target == view.target`.
    - `combine == "join"`: `sources` 2개 이상이면 `joins` ≥ 1, 각 join `relationship` 필수, BFS로 조인 그래프가 단일 연결 컴포넌트인지 확인(`CROSS JOIN` 유발 조인 거절).
    - `combine == "union"`: `sources` 2개 이상, 각 `view.columns[]`가 모든 `source` alias를 매핑.

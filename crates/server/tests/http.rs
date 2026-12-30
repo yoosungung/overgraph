@@ -113,6 +113,67 @@ async fn meta_crud_validation_and_generation_isolation() {
         .await
         .unwrap();
     assert_eq!(missing.status(), 404);
+
+    let bad_kind = client
+        .get(format!("{base}/api/meta?kind=cube"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_kind.status(), 400);
+    let err: Value = bad_kind.json().await.unwrap();
+    assert_eq!(err["code"], "validation");
+
+    let tables: Value = client
+        .get(format!("{base}/api/databases/dw/tables?schema=main"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(tables["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["schema"] == "main" && t["name"] == "customer"));
+
+    let desc: Value = client
+        .get(format!(
+            "{base}/api/databases/dw/tables/customer?schema=main"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(desc["schema"], "main");
+    assert_eq!(desc["name"], "customer");
+
+    let sample: Value = client
+        .get(format!(
+            "{base}/api/databases/dw/tables/customer/columns/status_code/sample?schema=main&limit=5"
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(sample["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|v| v == "ACTIVE"));
+    assert!(!sample.to_string().contains("postgres://"));
+
+    let denied = client
+        .get(format!("{base}/health"))
+        .header("Host", "evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 400);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

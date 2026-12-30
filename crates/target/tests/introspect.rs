@@ -21,8 +21,18 @@ async fn sqlite_introspect_includes_views() {
 
     let tpool = TargetPool::connect_sqlite_readonly(&path).await.unwrap();
     let tables = introspect_tables(&tpool).await.unwrap();
-    assert!(tables.iter().any(|n| n == "customer"), "{tables:?}");
-    assert!(tables.iter().any(|n| n == "customer_v"), "{tables:?}");
+    assert!(
+        tables
+            .iter()
+            .any(|n| n.schema == "main" && n.name == "customer"),
+        "{tables:?}"
+    );
+    assert!(
+        tables
+            .iter()
+            .any(|n| n.schema == "main" && n.name == "customer_v"),
+        "{tables:?}"
+    );
     let cols = introspect_table_columns(&tpool, "customer_v")
         .await
         .unwrap();
@@ -52,11 +62,21 @@ async fn postgres_introspect_includes_views_and_matviews_when_configured() {
     let tpool = TargetPool::connect_postgres_readonly(&url).await.unwrap();
     let tables = introspect_tables(&tpool).await.unwrap();
     assert!(
-        tables.iter().any(|n| n == "public.og_introspect_v"),
+        tables
+            .iter()
+            .any(|n| n.schema == "public" && n.name == "og_introspect_v"),
         "{tables:?}"
     );
     assert!(
-        tables.iter().any(|n| n == "public.og_introspect_mv"),
+        tables
+            .iter()
+            .any(|n| n.schema == "public" && n.name == "og_introspect_mv"),
+        "{tables:?}"
+    );
+    assert!(
+        tables
+            .iter()
+            .all(|n| n.schema != "pg_catalog" && n.schema != "information_schema"),
         "{tables:?}"
     );
     let view_cols = introspect_table_columns(&tpool, "public.og_introspect_v")

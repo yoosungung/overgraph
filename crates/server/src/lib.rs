@@ -106,6 +106,10 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
     let http_state = HttpState {
         catalog,
         targets: std::sync::Arc::new(http_targets),
+        sample_enabled: config.sample_enabled,
+        sample_limit: config.sample_limit,
+        allowed_hosts: std::sync::Arc::new(config.allowed_hosts.clone()),
+        admin_tokens: std::sync::Arc::new(config.admin_tokens.clone()),
     };
     let (http_shutdown, http_rx) = oneshot::channel();
     let app = router(http_state);

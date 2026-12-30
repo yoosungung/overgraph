@@ -5,6 +5,29 @@ use serde_json::Value;
 use crate::error::MappingError;
 use crate::filter::validate_static_filter;
 
+pub fn validate_sqlite_table_schemas(
+    docs: &[Value],
+    sqlite_targets: &std::collections::HashSet<String>,
+) -> Result<(), MappingError> {
+    for doc in docs {
+        if doc.get("kind").and_then(|v| v.as_str()) != Some("table") {
+            continue;
+        }
+        let target = doc.get("target").and_then(|v| v.as_str()).unwrap_or("");
+        if !sqlite_targets.contains(target) {
+            continue;
+        }
+        let schema = doc.get("schema").and_then(|v| v.as_str()).unwrap_or("");
+        if schema != "main" {
+            let name = doc.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            return Err(MappingError::validation(format!(
+                "sqlite table {name}: schema must be \"main\", got {schema}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_links(docs: &[Value]) -> Result<(), MappingError> {
     let mut by_kind: HashMap<&str, HashMap<String, &Value>> = HashMap::new();
     for doc in docs {

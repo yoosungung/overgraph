@@ -175,14 +175,14 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 성공: 작성자가 물리 스키마·컬럼 샘플을 HTTP로 보고 `table → view → node|edge`를 등록할 수 있다. 타깃 DSN은 응답·로그에 없다. sample은 끌 수 있다.
 
-- [ ] `GET /api/databases/{id}/tables?schema=` · describe에 `schema` 분리. Postgres는 `schema.table` 합성 이름에 의존하지 않음
-- [ ] Postgres 테이블 목록은 `pg_catalog`·`information_schema`를 기본 제외한다
-- [ ] `GET /api/databases/{id}/tables/{table}/columns/{column}/sample?schema=&limit=` 및 설정 `sample_limit`. `sample_enabled`로 끌 수 있고, 켜져 있으면 admin 토큰만 호출한다
-- [ ] `GET /api/meta?kind=` 허용 kind만. 그 외 `validation`
-- [ ] HTTP·타깃 오류 메시지에서 DSN/비밀번호 마스킹. 목록 응답은 계속 시크릿 비노출
-- [ ] HTTP 관리 리스너 Host allowlist(기본 loopback, 추가 호스트는 설정/환경 변수)
-- [ ] 저장소 `skills/`에 매핑 작성·등록 절차. MCP 서버·질의 MCP는 두지 않음
-- [ ] SQLite 타깃 `table.schema == "main"`을 연결 검증에서도 거절(현재는 컴파일 `qualify_table`만 강제)
+- [x] `GET /api/databases/{id}/tables?schema=` · describe에 `schema` 분리. Postgres는 `schema.table` 합성 이름에 의존하지 않음
+- [x] Postgres 테이블 목록은 `pg_catalog`·`information_schema`를 기본 제외한다
+- [x] `GET /api/databases/{id}/tables/{table}/columns/{column}/sample?schema=&limit=` 및 설정 `sample_limit`. `sample_enabled`로 끌 수 있고, 켜져 있으면 admin 토큰만 호출한다
+- [x] `GET /api/meta?kind=` 허용 kind만. 그 외 `validation`
+- [x] HTTP·타깃 오류 메시지에서 DSN/비밀번호 마스킹. 목록 응답은 계속 시크릿 비노출
+- [x] HTTP 관리 리스너 Host allowlist(기본 loopback, 추가 호스트는 설정/환경 변수)
+- [x] 저장소 `skills/`에 매핑 작성·등록 절차. MCP 서버·질의 MCP는 두지 않음
+- [x] SQLite 타깃 `table.schema == "main"`을 연결 검증에서도 거절(현재는 컴파일 `qualify_table`만 강제)
 
 ### M10 — 상품 운영 런타임
 

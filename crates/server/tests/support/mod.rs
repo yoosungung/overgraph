@@ -54,6 +54,10 @@ pub async fn start_world_with_max_rows(max_rows: usize) -> World {
         timeout_ms: 30_000,
         acquire_timeout_ms: 30_000,
         eager_reverse: false,
+        sample_enabled: true,
+        sample_limit: 20,
+        allowed_hosts: vec!["127.0.0.1".into(), "localhost".into(), "::1".into()],
+        admin_tokens: vec![],
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {
@@ -104,6 +108,10 @@ pub async fn start_pg_world(url: &str) -> World {
         timeout_ms: 30_000,
         acquire_timeout_ms: 30_000,
         eager_reverse: false,
+        sample_enabled: true,
+        sample_limit: 20,
+        allowed_hosts: vec!["127.0.0.1".into(), "localhost".into(), "::1".into()],
+        admin_tokens: vec![],
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {

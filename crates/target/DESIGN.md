@@ -14,6 +14,7 @@
 cargo test -p overgraph-target
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-target
 cargo test -p overgraph-target --test introspect
+cargo test -p overgraph-server --test http
 ```
 
 ## 예정 모듈
@@ -69,10 +70,10 @@ SQLite 디코더는 선언 타입이 날짜·시각·UUID·NUMERIC일 때만 해
 - Postgres 인덱서 스캔은 한 연결에서 `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`를 연다. SQLite는 한 읽기 연결의 `BEGIN` 스냅샷을 쓴다.
 - 실행 중 SELECT 취소의 정본 상한은 기존 `statement_timeout`이다.
 
-## 이후 (M9)
+## 물리 카탈로그
 
-- `introspect_tables`/`introspect_table_columns`에 선택 `schema` 필터. Postgres 목록은 `{schema, name}`을 분리하고 `pg_catalog`·`information_schema`를 기본 제외한다.
-- `sample_column(schema, table, column, limit)`: 읽기 전용, 식별자 인용, NULL 제외, `limit` 상한. 호출자 자유 SQL 없음. `sample_enabled`가 꺼져 있으면 호출하지 않는다.
+- `introspect_tables_in`/`introspect_table_columns_in`에 선택 `schema` 필터. Postgres 목록은 `{schema, name}`을 분리하고 `pg_catalog`·`information_schema`를 기본 제외한다.
+- `sample_column(schema, table, column, limit)`: 읽기 전용, 식별자 인용, NULL 제외, `limit` 상한. 호출자 자유 SQL 없음. `sample_enabled`가 꺼져 있으면 서버가 호출하지 않는다.
 
 ## 테스트 전략
 

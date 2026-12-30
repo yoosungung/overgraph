@@ -107,6 +107,21 @@ fn rejects_dangling_edge_view() {
 }
 
 #[test]
+fn rejects_sqlite_schema_other_than_main() {
+    let mut docs = example_docs();
+    for d in &mut docs {
+        if d["kind"] == "table" {
+            d["schema"] = json!("main");
+        }
+    }
+    let sqlite = std::collections::HashSet::from(["dw".to_string()]);
+    overgraph_mapping::validate_sqlite_table_schemas(&docs, &sqlite).unwrap();
+    docs[0]["schema"] = json!("sales");
+    let err = overgraph_mapping::validate_sqlite_table_schemas(&docs, &sqlite).unwrap_err();
+    assert!(matches!(err, MappingError::Validation(msg) if msg.contains("main")));
+}
+
+#[test]
 fn accepts_table_doc_for_view_or_matview_name() {
     let mut docs = example_docs();
     for d in &mut docs {
