@@ -2,6 +2,7 @@ catalog_path = "catalog.db"
 index_root = "index"
 bolt_listen = "127.0.0.1:7687"
 http_listen = "127.0.0.1:8080"
+query_listen = "127.0.0.1:8081"
 default_target = "dw"
 max_rows = 10000
 timeout_ms = 30000

@@ -41,6 +41,7 @@ async fn main() {
     };
     tracing::info!(
         http = %running.http_addr,
+        query = %running.query_addr,
         bolt = %running.bolt_addr,
         ops = ?running.ops_addr,
         "overgraph-server listening"

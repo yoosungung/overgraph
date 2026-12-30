@@ -1,6 +1,7 @@
 pub mod databases;
 pub mod health;
 pub mod meta;
+pub mod query;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

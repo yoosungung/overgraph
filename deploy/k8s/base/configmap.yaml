@@ -8,13 +8,14 @@ data:
     index_root = "/var/lib/overgraph/index"
     bolt_listen = "0.0.0.0:7687"
     http_listen = "0.0.0.0:8080"
+    query_listen = "0.0.0.0:8081"
     ops_listen = "0.0.0.0:9090"
     bolt_advertise = "overgraph-bolt:7687"
     default_target = "dw"
     allow_no_auth = false
     pool_max = 8
     timeout_ms = 30000
-    allowed_hosts = ["overgraph-admin", "overgraph-admin.default.svc"]
+    allowed_hosts = ["overgraph-admin", "overgraph-admin.default.svc", "overgraph-query", "overgraph-query.default.svc"]
 
     [[targets]]
     id = "dw"

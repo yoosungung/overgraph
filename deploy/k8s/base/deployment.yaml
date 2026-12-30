@@ -28,6 +28,8 @@ spec:
               containerPort: 7687
             - name: http
               containerPort: 8080
+            - name: query
+              containerPort: 8081
             - name: ops
               containerPort: 9090
           envFrom:

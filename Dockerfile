@@ -16,5 +16,5 @@ COPY --from=build /src/target/release/overgraph-server /usr/local/bin/overgraph-
 COPY --from=build /src/target/release/overgraph-indexer /usr/local/bin/overgraph-indexer
 USER overgraph
 WORKDIR /var/lib/overgraph
-EXPOSE 7687 8080 9090
+EXPOSE 7687 8080 8081 9090
 ENTRYPOINT ["overgraph-server"]

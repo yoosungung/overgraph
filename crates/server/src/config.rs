@@ -18,6 +18,7 @@ pub struct Config {
     pub index_root: PathBuf,
     pub bolt_listen: SocketAddr,
     pub http_listen: SocketAddr,
+    pub query_listen: SocketAddr,
     pub default_target: Option<String>,
     pub max_rows: usize,
     pub max_frontier: usize,
@@ -53,6 +54,7 @@ impl std::fmt::Debug for Config {
             .field("index_root", &self.index_root)
             .field("bolt_listen", &self.bolt_listen)
             .field("http_listen", &self.http_listen)
+            .field("query_listen", &self.query_listen)
             .field("default_target", &self.default_target)
             .field("query_tokens", &self.query_tokens.len())
             .field("admin_tokens", &self.admin_tokens.len())
@@ -70,6 +72,7 @@ struct FileConfig {
     index_root: Option<PathBuf>,
     bolt_listen: Option<String>,
     http_listen: Option<String>,
+    query_listen: Option<String>,
     default_target: Option<String>,
     max_rows: Option<usize>,
     max_frontier: Option<usize>,
@@ -110,6 +113,7 @@ impl Config {
             index_root: None,
             bolt_listen: None,
             http_listen: None,
+            query_listen: None,
             default_target: None,
             max_rows: None,
             max_frontier: None,
@@ -173,6 +177,12 @@ impl Config {
                 .or(file.http_listen)
                 .unwrap_or_else(|| "127.0.0.1:8080".into()),
         )?;
+        let query_listen = parse_addr(
+            std::env::var("OVERGRAPH_QUERY_LISTEN")
+                .ok()
+                .or(file.query_listen)
+                .unwrap_or_else(|| "127.0.0.1:8081".into()),
+        )?;
         let default_target = std::env::var("OVERGRAPH_DEFAULT_TARGET")
             .ok()
             .or(file.default_target);
@@ -200,6 +210,7 @@ impl Config {
             index_root,
             bolt_listen,
             http_listen,
+            query_listen,
             default_target,
             max_rows: env_parse("OVERGRAPH_MAX_ROWS")?
                 .or(file.max_rows)
@@ -237,7 +248,11 @@ impl Config {
             query_tokens: load_tokens("OVERGRAPH_QUERY_TOKENS", "OVERGRAPH_QUERY_TOKENS_FILE")?,
             allow_no_auth: env_parse("OVERGRAPH_ALLOW_NO_AUTH")?
                 .or(file.allow_no_auth)
-                .unwrap_or(bolt_listen.ip().is_loopback() && http_listen.ip().is_loopback()),
+                .unwrap_or(
+                    bolt_listen.ip().is_loopback()
+                        && http_listen.ip().is_loopback()
+                        && query_listen.ip().is_loopback(),
+                ),
             bolt_advertise: std::env::var("OVERGRAPH_BOLT_ADVERTISE_ADDR")
                 .ok()
                 .or(file.bolt_advertise),
@@ -343,7 +358,9 @@ impl Config {
             ));
         }
         if self.allow_no_auth
-            && (!self.bolt_listen.ip().is_loopback() || !self.http_listen.ip().is_loopback())
+            && (!self.bolt_listen.ip().is_loopback()
+                || !self.http_listen.ip().is_loopback()
+                || !self.query_listen.ip().is_loopback())
         {
             return Err(ServerError::Config(
                 "no-auth is allowed only on loopback listen addresses".into(),

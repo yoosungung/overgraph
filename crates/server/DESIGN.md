@@ -1,6 +1,6 @@
 # server (`overgraph-server`)
 
-Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API(`/api/meta`, `/api/databases`) 서버 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
+Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`), HTTP 관리 API(`/api/meta`, `/api/databases`), HTTP 질의 API 서버 내부 설계. 컴포넌트 간 계약은 [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 ## 역할 및 의존성
 
@@ -12,6 +12,7 @@ Bolt 질의 리스너(`boltr::server` + 자체 `BoltBackend`)와 HTTP 관리 API
 ```bash
 cargo test -p overgraph-server
 cargo test -p overgraph-server --test m10
+cargo test -p overgraph-server --test m12
 OVERGRAPH_TEST_PG_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres cargo test -p overgraph-server --test pg_smoke
 OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 cargo run -p overgraph-server -- --help
@@ -33,6 +34,7 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 | `src/http/meta.rs` | `/api/meta` CRUD 핸들러(`CatalogStore` 단일 쓰기 트랜잭션) |
 | `src/http/databases.rs` | `/api/databases` 목록 및 물리 테이블/컬럼 조회 핸들러 |
 | `src/http/health.rs` | `/health`·`/readyz`·`/metrics` |
+| `src/http/query.rs` | `POST /v1/graphs/{target}/query` · NDJSON · 질의 취소. 관리 listen과 포트를 나눈다 |
 | `src/ops.rs` | 백그라운드 readiness, 메트릭, 종료 플래그 |
 
 ## 설정
@@ -44,6 +46,7 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 | `OVERGRAPH_INDEX_ROOT` | 멀티 타깃 인덱스 루트 디렉터리 |
 | `OVERGRAPH_BOLT_LISTEN` | Bolt 바인드 주소(기본 `127.0.0.1:7687`) |
 | `OVERGRAPH_HTTP_LISTEN` | HTTP 관리 API 바인드 주소(기본 `127.0.0.1:8080`) |
+| `OVERGRAPH_QUERY_LISTEN` | HTTP 질의 API 바인드 주소(기본 `127.0.0.1:8081`) |
 | `OVERGRAPH_DEFAULT_TARGET` | Bolt `database` 생략 시 기본 타깃 id |
 | `OVERGRAPH_MAX_ROWS` | 질의 결과 행 상한 |
 | `OVERGRAPH_MAX_FRONTIER` | 멀티홉 중간 frontier 확장 상한 |
@@ -92,6 +95,10 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 - **수명**: SIGTERM → `/readyz` 실패 → 신규 수락 중단 → 진행 질의 대기 상한 → 종료.
 - **관측**: `tracing`. 토큰·DSN·질의 텍스트·파라미터를 기본 필드에 넣지 않음. 느린 질의는 기간·target·generation만. `/metrics`는 Prometheus, 히스토그램 이름은 `_seconds`. `index_memory_bytes`·`generation_age_seconds`를 둔다.
 
-## 이후 (구현 전 설계)
+## HTTP 질의 (`src/http/query.rs`)
 
-- **M12**: 별도 listen의 HTTP 질의 라우터. query 토큰. Bolt 백엔드와 같은 `Engine::execute`.
+- `OVERGRAPH_QUERY_LISTEN` 기본 `127.0.0.1:8081`. 관리 HTTP와 포트를 나눈다.
+- `POST /v1/graphs/{target}/query` JSON `{ "query", "parameters"?, "query_id"? }`. 응답 `{ "query_id", "columns", "rows" }` 또는 `{ "code", "message" }`.
+- `Accept: application/x-ndjson`이면 실행 전에 `header`를 보내고 `row`/`summary` 또는 `error`로 닫는다.
+- `POST /v1/queries/{query_id}/cancel`은 진행 중 query id만 받는다.
+- 인증은 query Bearer. admin 토큰도 허용. Bolt와 같은 엔진·세대 pin·예산·timeout 취소를 쓴다.

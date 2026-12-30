@@ -17,7 +17,7 @@ use crate::bolt::values::{bolt_to_target, cell_to_bolt};
 use crate::ops::Metrics;
 
 pub struct TargetRuntime {
-    pub engine: Engine,
+    pub engine: Arc<Engine>,
 }
 
 struct SessionState {

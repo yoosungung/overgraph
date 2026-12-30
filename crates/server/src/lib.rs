@@ -23,20 +23,24 @@ use crate::bolt::backend::{OvergraphBackend, TargetRuntime};
 use crate::bolt::server::serve_bolt;
 use crate::config::Config;
 use crate::error::ServerError;
+use crate::http::query::{query_router, QueryState};
 use crate::http::{ops_router, router, HttpState, TargetHandle};
 use crate::ops::{Metrics, OpsState};
 
 pub struct RunningServer {
     pub http_addr: SocketAddr,
+    pub query_addr: SocketAddr,
     pub bolt_addr: SocketAddr,
     pub ops_addr: Option<SocketAddr>,
     shutting_down: Arc<AtomicBool>,
     ops: OpsState,
     shutdown_timeout: Duration,
     http_shutdown: Option<oneshot::Sender<()>>,
+    query_shutdown: Option<oneshot::Sender<()>>,
     bolt_shutdown: Option<oneshot::Sender<()>>,
     ops_shutdown: Option<oneshot::Sender<()>>,
     http_task: JoinHandle<()>,
+    query_task: JoinHandle<()>,
     bolt_task: JoinHandle<()>,
     ops_task: Option<JoinHandle<()>>,
 }
@@ -53,6 +57,9 @@ impl RunningServer {
         if let Some(tx) = self.http_shutdown.take() {
             let _ = tx.send(());
         }
+        if let Some(tx) = self.query_shutdown.take() {
+            let _ = tx.send(());
+        }
         if let Some(tx) = self.bolt_shutdown.take() {
             let _ = tx.send(());
         }
@@ -64,6 +71,7 @@ impl RunningServer {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         self.http_task.abort();
+        self.query_task.abort();
         self.bolt_task.abort();
         if let Some(task) = self.ops_task.take() {
             task.abort();
@@ -77,6 +85,9 @@ impl Drop for RunningServer {
         if let Some(tx) = self.http_shutdown.take() {
             let _ = tx.send(());
         }
+        if let Some(tx) = self.query_shutdown.take() {
+            let _ = tx.send(());
+        }
         if let Some(tx) = self.bolt_shutdown.take() {
             let _ = tx.send(());
         }
@@ -84,6 +95,7 @@ impl Drop for RunningServer {
             let _ = tx.send(());
         }
         self.http_task.abort();
+        self.query_task.abort();
         self.bolt_task.abort();
         if let Some(task) = self.ops_task.take() {
             task.abort();
@@ -104,6 +116,7 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
         .await
         .map_err(|e| ServerError::Internal(format!("catalog: {e}")))?;
     let mut engines = HashMap::new();
+    let mut query_engines = HashMap::new();
     let mut http_targets = BTreeMap::new();
     let mut pools = Vec::new();
     for target in &config.targets {
@@ -122,23 +135,20 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
                 pool: pool.clone(),
             },
         );
-        engines.insert(
-            target.id.clone(),
-            TargetRuntime {
-                engine: Engine::with_eager_reverse(
-                    config.index_root.clone(),
-                    pool,
-                    overgraph_engine::Limits {
-                        max_rows: config.max_rows,
-                        max_frontier: config.max_frontier,
-                        max_hydrate_keys: config.max_hydrate_keys,
-                        max_edges: config.max_edges,
-                        max_intermediate_rows: config.max_intermediate_rows,
-                    },
-                    config.eager_reverse,
-                ),
+        let engine = Arc::new(Engine::with_eager_reverse(
+            config.index_root.clone(),
+            pool,
+            overgraph_engine::Limits {
+                max_rows: config.max_rows,
+                max_frontier: config.max_frontier,
+                max_hydrate_keys: config.max_hydrate_keys,
+                max_edges: config.max_edges,
+                max_intermediate_rows: config.max_intermediate_rows,
             },
-        );
+            config.eager_reverse,
+        ));
+        query_engines.insert(target.id.clone(), Arc::clone(&engine));
+        engines.insert(target.id.clone(), TargetRuntime { engine });
     }
     if let Some(default) = &config.default_target {
         if !engines.contains_key(default) {
@@ -151,10 +161,16 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
     let http_listener = TcpListener::bind(config.http_listen)
         .await
         .map_err(|e| ServerError::Internal(format!("http bind {}: {e}", config.http_listen)))?;
+    let query_listener = TcpListener::bind(config.query_listen)
+        .await
+        .map_err(|e| ServerError::Internal(format!("query bind {}: {e}", config.query_listen)))?;
     let bolt_listener = TcpListener::bind(config.bolt_listen)
         .await
         .map_err(|e| ServerError::Internal(format!("bolt bind {}: {e}", config.bolt_listen)))?;
     let http_addr = http_listener
+        .local_addr()
+        .map_err(|e| ServerError::Internal(e.to_string()))?;
+    let query_addr = query_listener
         .local_addr()
         .map_err(|e| ServerError::Internal(e.to_string()))?;
     let bolt_addr = bolt_listener
@@ -245,8 +261,38 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
         Duration::from_millis(config.timeout_ms),
         config.max_concurrent_queries,
         Arc::clone(&shutting_down),
-        metrics,
+        Arc::clone(&metrics),
     );
+    let query_state = QueryState {
+        engines: Arc::new(query_engines),
+        query_tokens: Arc::new(config.query_tokens.clone()),
+        admin_tokens: Arc::new(config.admin_tokens.clone()),
+        allow_no_auth: config.allow_no_auth,
+        allowed_hosts: Arc::new(config.allowed_hosts.clone()),
+        timeout: Duration::from_millis(config.timeout_ms),
+        max_rows: config.max_rows,
+        slots: Arc::clone(&backend.slots),
+        shutting_down: Arc::clone(&shutting_down),
+        metrics,
+        queries: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+    };
+    let (query_shutdown, query_rx) = oneshot::channel();
+    let query_app = query_router(query_state);
+    let query_tls = match (&config.http_tls_cert, &config.http_tls_key) {
+        (Some(cert), Some(key)) => Some((cert.clone(), key.clone())),
+        _ => None,
+    };
+    let query_task = tokio::spawn(async move {
+        if let Some((cert, key)) = query_tls {
+            let _ = serve_http_tls(query_listener, query_app, cert, key, query_rx).await;
+        } else {
+            let _ = axum::serve(query_listener, query_app)
+                .with_graceful_shutdown(async move {
+                    let _ = query_rx.await;
+                })
+                .await;
+        }
+    });
     let auth = TokenAuth {
         query_tokens: config.query_tokens.clone(),
         admin_tokens: config.admin_tokens.clone(),
@@ -261,15 +307,18 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
 
     Ok(RunningServer {
         http_addr,
+        query_addr,
         bolt_addr,
         ops_addr,
         shutting_down,
         ops,
         shutdown_timeout: Duration::from_millis(config.shutdown_timeout_ms.max(1)),
         http_shutdown: Some(http_shutdown),
+        query_shutdown: Some(query_shutdown),
         bolt_shutdown: Some(bolt_shutdown),
         ops_shutdown: ops_shutdown_tx,
         http_task,
+        query_task,
         bolt_task,
         ops_task,
     })

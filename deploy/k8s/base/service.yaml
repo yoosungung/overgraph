@@ -25,6 +25,18 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: overgraph-query
+spec:
+  selector:
+    app: overgraph-server
+  ports:
+    - name: query
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: overgraph-ops
 spec:
   selector:

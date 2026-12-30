@@ -216,9 +216,9 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 성공: 드라이버 없는 클라이언트가 인증된 HTTP로 같은 읽기 Cypher를 보내고, 양끝 고정 1-hop이 존재 검사로 끝난다. GraphBLAS C 의존은 이 마일스톤의 출하 조건이 아니다. 스캔 엣지·중간 행 예산은 M8.5에서 먼저 넣는다.
 
-- [ ] D17: `POST /v1/graphs/{target}/query` JSON. 선택 `Accept: application/x-ndjson`. 토큰은 query Bearer
-- [ ] HTTP 질의 취소. 진행 중 query id만
-- [ ] 플래너: 양끝 고정 1-hop은 존재 검사(expand-into). 시작점 선택은 키·선택적 속성 푸시다운 유지
+- [x] D17: `POST /v1/graphs/{target}/query` JSON. 선택 `Accept: application/x-ndjson`. 토큰은 query Bearer
+- [x] HTTP 질의 취소. 진행 중 query id만
+- [x] 플래너: 양끝 고정 1-hop은 존재 검사(expand-into). 시작점 선택은 키·선택적 속성 푸시다운 유지
 - [ ] GraphBLAS·속성 CSC 인덱스·증분 CSC는 M12 이후. 인덱서는 계속 전체 재빌드
 
 ## 미결정

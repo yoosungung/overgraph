@@ -31,7 +31,7 @@ DSN과 토큰은 이미지·ConfigMap에 넣지 않는다. 환경 변수 또는 
 1. 카탈로그·인덱스 볼륨을 붙인 서버를 띄운다.
 2. 관리 HTTP로 매핑을 등록한다. 비루프백이면 admin Bearer.
 3. ETL로 타깃 테이블을 맞춘 뒤 인덱서를 실행한다. 인덱서 Job은 서버와 같은 hostname `podAffinity`다.
-4. `/readyz`가 200이면 Bolt advertise 주소로 질의한다.
+4. `/readyz`가 200이면 Bolt advertise 주소 또는 HTTP 질의 포트로 질의한다.
 
 Bolt advertise는 클라이언트가 재접속할 `host:port`다. 클러스터 안에서는 Bolt Service DNS를 넣는다. bind `0.0.0.0`을 ROUTE에 넣지 않는다.
 
@@ -65,7 +65,7 @@ overgraph-indexer rollback --index-root /var/lib/overgraph/index --target dw --g
 
 ```bash
 docker build -t overgraph:local .
-docker run --rm -p 7687:7687 -p 8080:8080 -p 9090:9090 \
+docker run --rm -p 7687:7687 -p 8080:8080 -p 8081:8081 -p 9090:9090 \
   -e OVERGRAPH_DW_URL=postgres://... \
   -e OVERGRAPH_QUERY_TOKENS=query-token \
   -e OVERGRAPH_ADMIN_TOKENS=admin-token \

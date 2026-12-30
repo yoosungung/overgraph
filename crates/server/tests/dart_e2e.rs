@@ -150,6 +150,7 @@ async fn dart_puppy_officer_query_matches_sql() {
         index_root,
         bolt_listen: "127.0.0.1:0".parse().unwrap(),
         http_listen: "127.0.0.1:0".parse().unwrap(),
+        query_listen: "127.0.0.1:0".parse().unwrap(),
         default_target: Some("dart".into()),
         max_rows: 10_000,
         max_frontier: 10_000,

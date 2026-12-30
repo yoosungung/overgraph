@@ -132,6 +132,7 @@ read Cypher
 - 카탈로그 SQLite는 서버만 쓰고 인덱서는 같은 호스트에서 읽기 전용이다. 기본 K8s 인덱서 실행은 서버와 같은 노드의 Job이다. 기본 배포는 레플리카 1이다. 서버 볼륨은 `ReadWriteOnce`이고, 서버 Deployment 교체는 기존 Pod를 내린 뒤 올린다.
 
 **HTTP 질의 API (M12):**
-- `POST /v1/graphs/{target}/query` JSON `{ query, parameters? }`. 응답은 열 이름과 행, 또는 오류 `{code,message}`.
-- `Accept: application/x-ndjson`이면 행을 스트리밍한다.
+- `POST /v1/graphs/{target}/query` JSON `{ query, parameters?, query_id? }`. 응답은 `query_id`·열 이름·행, 또는 오류 `{code,message}`.
+- `Accept: application/x-ndjson`이면 `header` 다음에 행을 스트리밍하고 `summary`로 닫는다.
+- `POST /v1/queries/{query_id}/cancel`은 진행 중 query id만 받는다. 끝난 id는 404.
 - 인증은 query Bearer 토큰. Bolt와 같은 엔진·세대 pin·예산을 쓴다.

@@ -16,13 +16,13 @@ use serde_json::Value;
 pub use cancel::Cancel;
 pub use error::EngineError;
 pub use eval::Cell;
-pub use parser::{parse, Statement};
+pub use parser::{parse, ReturnItem, Statement};
 
 use eval::{
     cell_to_target, coerce_target_value, distinct_cell_rows, distinct_mapped_rows, filter_rows,
     project, Row,
 };
-use parser::{CmpOp, Dir, Expr, Lit, MatchClause, NodePat, Pattern, Query, ReturnItem};
+use parser::{CmpOp, Dir, Expr, Lit, MatchClause, NodePat, Pattern, Query};
 
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -352,6 +352,7 @@ async fn execute_hop(
         None,
     )?;
     let expand_from_end = start_filters.is_empty() && !end_filters.is_empty();
+    let expand_into = !start_filters.is_empty() && !end_filters.is_empty();
     let mut budget = Budget::new(limits);
     let mut hops = Vec::new();
     if expand_from_end {
@@ -389,6 +390,24 @@ async fn execute_hop(
             limits.max_hydrate_keys,
         )
         .await?;
+        let end_set = if expand_into {
+            Some(
+                candidate_ordinals(
+                    pool,
+                    pinned,
+                    node_end,
+                    end_table,
+                    &end_keys,
+                    &end_filters,
+                    limits.max_hydrate_keys,
+                )
+                .await?
+                .into_iter()
+                .collect::<HashSet<u32>>(),
+            )
+        } else {
+            None
+        };
         for ord in ords {
             let pairs = if matches!(hop.rel.dir, Dir::In) {
                 edge_index.reverse().expand(ord)
@@ -397,8 +416,11 @@ async fn execute_hop(
             };
             for (dst, edge_ord) in pairs {
                 budget.scan_edge()?;
-                budget.intermediate_row()?;
                 budget.cooperate().await?;
+                if end_set.as_ref().is_some_and(|set| !set.contains(&dst)) {
+                    continue;
+                }
+                budget.intermediate_row()?;
                 hops.push((ord, dst, edge_ord));
             }
         }
@@ -453,6 +475,9 @@ async fn execute_hop(
             budget.missing += 1;
             continue;
         };
+        if !props_match(start_hyd, &start_filters) || !props_match(end_hyd, &end_filters) {
+            continue;
+        }
         let mut row = Row {
             vars: HashMap::new(),
         };
@@ -1613,6 +1638,10 @@ async fn match_hop(
     let bound_end = bound_ordinal(input, &end_var, end_table, &end_keys)?;
     let expand_from_end = bound_start.is_none()
         && (bound_end.is_some() || (start_filters.is_empty() && !end_filters.is_empty()));
+    let expand_into = bound_end.is_none()
+        && bound_start.is_none()
+        && !start_filters.is_empty()
+        && !end_filters.is_empty();
     let mut hops = Vec::new();
     if expand_from_end {
         let ords = if let Some(ord) = bound_end {
@@ -1662,6 +1691,24 @@ async fn match_hop(
             )
             .await?
         };
+        let end_set = if expand_into {
+            Some(
+                candidate_ordinals(
+                    pool,
+                    pinned,
+                    end_node,
+                    end_table,
+                    &end_keys,
+                    &end_filters,
+                    limits.max_hydrate_keys,
+                )
+                .await?
+                .into_iter()
+                .collect::<HashSet<u32>>(),
+            )
+        } else {
+            None
+        };
         for ord in ords {
             let pairs = if matches!(rel.dir, Dir::In) {
                 edge_index.reverse().expand(ord)
@@ -1673,6 +1720,11 @@ async fn match_hop(
                     if dst != want {
                         continue;
                     }
+                }
+                if end_set.as_ref().is_some_and(|set| !set.contains(&dst)) {
+                    budget.scan_edge()?;
+                    budget.cooperate().await?;
+                    continue;
                 }
                 budget.scan_edge()?;
                 budget.intermediate_row()?;

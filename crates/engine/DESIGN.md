@@ -15,6 +15,7 @@ cargo test -p overgraph-engine --test m7
 cargo test -p overgraph-engine --test m8
 cargo test -p overgraph-engine --test m85
 cargo test -p overgraph-engine --test m10
+cargo test -p overgraph-engine --test m12
 cargo test -p overgraph-engine --test cypher_suite
 ```
 
@@ -60,10 +61,6 @@ cargo test -p overgraph-engine --test cypher_suite
 - 스캔 엣지·중간 행 예산. 초과 시 실패.
 - 실행 중 취소 플래그. timeout이 탐색·평가 루프를 끊는다. CPU 구간은 `spawn_blocking` 또는 주기적 yield로 tokio 워커를 비운다. `boltr 0.3.1`에서는 같은 연결의 실행 중 `RESET`·연결 종료가 엔진에 도달하지 않는다. 취소·yield는 M10.
 
-## 이후 (M12)
-
-- 양끝 ordinal이 고정된 1-hop은 이웃 열거 대신 존재 검사.
-
 ## 바인딩 · 플래닝 · 실행
 
 1. **세대 고정**: 질의 시작 시 `GenerationStore::pin(target)`으로 `Arc<PinnedGeneration>`을 확보한다. `current`가 바뀌기 전에는 파일 체크섬을 다시 계산하지 않는다. 이후 바인딩과 수화는 모두 이 세대의 `mapping.json`만 본다.
@@ -74,6 +71,7 @@ cargo test -p overgraph-engine --test cypher_suite
    - `from != to` 엣지의 `max_hops > 1` 가변 길이는 바인딩 단계에서 거절한다.
 3. **플래닝(`planner.rs`)**:
    - 인라인 키 또는 단일 변수 `AND` 조건이 있는 노드를 시작점으로 선택한다(도착점 시작이면 `EdgeIndex::reverse` `OnceLock` 전치 사용).
+   - 1-hop에서 시작과 끝이 모두 키·푸시다운 조건으로 고정되면 expand-into로 이웃을 존재 검사한다. 끝점 후보에 없는 이웃은 수화하지 않는다.
    - 단일 변수 `AND` conjunct만 타깃 `select_start_keys`로 푸시다운하고, `OR`/`NOT`/변수 간 비교는 수화 후 잔여 필터로 둔다.
    - 키 컬럼만 반환하고 잔여 필터·수화 대상 엣지 속성이 없으면 타깃 수화를 생략한다.
    - `ORDER BY`가 있으면 CSC 단계에서 조기 절단하지 않고 수화·필터 후 정렬한다.

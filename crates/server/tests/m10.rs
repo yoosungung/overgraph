@@ -199,6 +199,7 @@ fn dummy_config() -> Config {
         index_root: "index".into(),
         bolt_listen: "127.0.0.1:7687".parse().unwrap(),
         http_listen: "127.0.0.1:8080".parse().unwrap(),
+        query_listen: "127.0.0.1:8081".parse().unwrap(),
         default_target: Some("dw".into()),
         max_rows: 10,
         max_frontier: 10,
