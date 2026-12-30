@@ -77,7 +77,7 @@ M9–M12에서 코드를 넣기 전에 이 절을 구현 설계로 옮긴다. �
 - **M9 오류 마스킹**: 타깃 연결 실패 메시지를 호출자에게 줄 때 DSN·password 토큰을 가린다. 현재 introspect 실패는 일반 `internal error`다.
 - **M10 인증·TLS**: query/admin 토큰 파일 또는 환경 변수. 복수 토큰. Bolt는 `boltr` `tls` feature와 PEM 경로. 관리 HTTP도 인증서 설정 시 TLS.
 - **M10 advertise**: `OVERGRAPH_BOLT_ADVERTISE_ADDR`. 루프백 개발 기본은 Bolt listen 주소.
-- **M10 운영 포트**: 관리 listen에 `/health`, `/readyz`, `/metrics`. 이 셋은 비인증. `/readyz`는 카탈로그와 default target 풀·`current` 세대. 준비 상태는 백그라운드에서 갱신한다.
+- **M10 운영 포트**: `/health`, `/readyz`, `/metrics`는 비인증. `/metrics`는 클러스터 내부 전용이다. 기본은 관리 listen. `OVERGRAPH_OPS_LISTEN`이 있으면 이 셋만 그 주소에 두고 관리 listen에서는 빼며, 관리 HTTP를 Ingress에 올릴 때 이 분리를 켠다. `/readyz`는 카탈로그와 default target 풀·`current` 세대. 준비 상태는 백그라운드에서 갱신한다.
 - **M10 취소**: `RESET`은 세션 질의 취소 플래그를 세운다. 엔진 CPU 루프가 플래그를 확인한다. Postgres는 `statement_timeout`이 서버 측 상한이다.
 - **M10 수명**: SIGTERM → `/readyz` 실패 → 신규 Bolt 거절 → 진행 질의 대기 상한 → 종료.
 - **M10 관측**: `tracing` JSON 또는 텍스트. 토큰·DSN·질의 파라미터를 기본 필드에 넣지 않음. `/metrics`에 인덱스 메모리와 세대 나이를 둔다.

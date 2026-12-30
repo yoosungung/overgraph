@@ -12,7 +12,7 @@
 6. **질의는 읽기 Cypher.** 입력은 읽기 OpenCypher다. `CREATE`/`MERGE`/`SET`/`DELETE`와 타깃 쓰기는 거절한다. 파서는 좁은 읽기 EBNF에 대한 **순수 Rust 수작업 재귀 하강 파서**로 작성한다. 파서가 거절한 구문은 느린 계획으로 우회하지 않는다. `*1..n` 가변 길이는 상한이 필수이며, 시맨틱은 **도달 가능 고유 정점 집합(reachability)**이다. 탐색은 인덱스를 쓰고, 속성 수화는 같은 세대가 가리키는 view SELECT로 타깃에서 읽는다. 공개 **질의** 표면의 첫 계약은 **Bolt**다. 질의 MCP는 두지 않는다. 관리 HTTP는 `/api/meta`·`/api/databases`다. 드라이버 없는 클라이언트를 위한 HTTP 질의 API는 Bolt 운영이 갖춰진 뒤의 상품 표면이며, 같은 엔진·같은 예산·같은 인증을 쓴다.
 7. **재료의 쓰임.** Cypher 부분집합·CSC·세대 게시·Bolt 세션의 **설계**는 `references/hydradb/`를, `table`/`view` 매핑·view 컴파일·카탈로그 API의 **설계**는 `references/sql-mcp/`를 본다. HydraDB 코드는 Elastic License 2.0이므로 **참고만** 하고 소스·크레이트·매직 문자열을 복사·링크하지 않는다. 구현은 다시 작성한다. Bolt 프로토콜·세션 계층은 허용 라이선스 크레이트 **`boltr 0.3.1` (MIT/Apache-2.0)**의 서버 프레임워크(`boltr::server`)를 사용하고, 백엔드(`BoltBackend`·단일 문장 읽기 TX 제약)를 자체 작성한다. SlateDB, 객체 저장소 그래프 원본, `pg_hydradb`의 인접 복사 테이블, 쓰기 경로, 분산 리스는 Overgraph의 원본이 아니다.
 8. **구현 언어는 Rust(MSRV 1.94+, `sqlx 0.9.1`·`boltr 0.3.1` 기준)다.** 타깃 클라이언트는 **sqlx**다. 테스트 타깃은 SQLite, DW 타깃은 Postgres다. `sqlx::AnyPool`은 쓰지 않고 `SqlitePool`/`PgPool`을 분리 추상한다. 매핑·인덱스 빌드·질의 수화가 같은 타깃 추상을 쓰되, 인덱서용 무제한 스트리밍 스캔과 엔진용 파라미터 바인딩·상한·타임아웃 수화 경로를 분리한다.
-9. **상품 운영.** 루프백이 아닌 listen은 토큰 인증을 요구한다. 토큰은 query와 admin으로 나눈다. 매핑 쓰기와 컬럼 sample은 admin이다. 배포 기본은 TLS다. 질의 예산 초과와 준비되지 않은 프로세스는 부분 성공으로 숨기지 않는다. 카탈로그 SQLite writer는 서버 하나다. 카탈로그 WAL과 인덱스 `flock`은 같은 호스트의 로컬 파일시스템에서만 쓴다. 기본 배포 레플리카는 1이다. HydraDB 코드·SlateDB·쓰기 경로를 상품 조건으로 두지 않는다.
+9. **상품 운영.** 루프백이 아닌 listen은 토큰 인증을 요구한다. 토큰은 query와 admin으로 나눈다. 매핑 쓰기와 컬럼 sample은 admin이다. 배포 기본은 TLS다. 질의 예산 초과와 준비되지 않은 프로세스는 부분 성공으로 숨기지 않는다. 카탈로그 SQLite writer는 서버 하나다. 카탈로그 WAL과 인덱스 `flock`은 같은 호스트의 로컬 파일시스템에서만 쓴다. 기본 배포 레플리카는 1이고, 인덱서는 그 호스트에서 배치로 실행한다. `/metrics`는 클러스터 내부에만 연다. HydraDB 코드·SlateDB·쓰기 경로를 상품 조건으로 두지 않는다.
 
 정적 필터(`scope_filter`, `default_filter`)는 **`table` 문서에만** 두고 물리 컬럼 이름을 쓴다(`view` 별도 필터 없음). 필터는 신뢰된 SQL 조각이며 새 DSL을 두지 않는다. 공용 CSC와 충돌하는 역할별 행 필터(`permission_filters`, `role`)는 첫 범위에 두지 않는다. 등록 저장 시에는 스키마와 전체 연결 그래프를 검증하고, 질의 직전에는 Cypher가 가리키는 라벨·관계·속성이 고정 세대의 `mapping.json`에 있는지 검사한다. 실패하면 거절한다.
 
@@ -125,12 +125,12 @@ read Cypher
 - `RESET` 또는 클라이언트 종료는 실행 중 읽기 질의의 취소 플래그를 세운다. CPU 탐색·평가는 그 플래그를 본다. 이미 서버에서 도는 Postgres SELECT의 상한은 `statement_timeout`이다.
 
 **운영 HTTP (M10에서 고정):**
-- Bolt 질의 포트, 관리 HTTP 포트, (M12) 질의 HTTP 포트를 분리한다.
-- `GET /health`: 프로세스 생존. 관리 포트와 질의 HTTP에 둘 수 있다. 토큰 없음.
-- `GET /readyz`: 관리 포트. 토큰 없음. 카탈로그 오픈과 `default_target`(없으면 구성된 타깃)의 풀·게시 세대가 가능할 때만 성공. 다른 타깃 장애만으로 실패하지 않는다. 종료 중이면 실패. 본문보다 상태 코드가 정본이다. probe는 백그라운드 검사 결과를 본다.
-- `GET /metrics`: 관리 포트. 토큰 없음. Prometheus. 히스토그램 단위는 메트릭 이름에 둔다. `index_memory_bytes`·`generation_age_seconds`를 포함한다.
+- Bolt 질의 포트, 관리 HTTP 포트, (M12) 질의 HTTP 포트를 분리한다. 관리 HTTP가 Ingress로 공개되면 ops listen을 추가로 둔다.
+- `GET /health`: 프로세스 생존. 토큰 없음. 기본은 관리 포트. 관리 포트가 공개되면 ops listen에만 둔다.
+- `GET /readyz`: 토큰 없음. `/health`와 같은 listen. 카탈로그 오픈과 `default_target`(없으면 구성된 타깃)의 풀·게시 세대가 가능할 때만 성공. 다른 타깃 장애만으로 실패하지 않는다. 종료 중이면 실패. 본문보다 상태 코드가 정본이다. probe는 백그라운드 검사 결과를 본다.
+- `GET /metrics`: 토큰 없음. 클러스터 내부 전용. 기본은 관리 포트이되 Ingress에 올리지 않는다. 관리 포트가 공개되면 ops listen에만 둔다. Prometheus. 히스토그램 단위는 메트릭 이름에 둔다. `index_memory_bytes`·`generation_age_seconds`를 포함한다.
 - `/api/meta` 쓰기와 column sample은 admin 토큰이다. `/api/meta`·`/api/databases` 조회는 query 또는 admin 토큰이다. 질의 HTTP는 query 토큰이다. 루프백 개발만 예외를 설정으로 연다.
-- 카탈로그 SQLite는 서버만 쓰고 인덱서는 같은 호스트에서 읽기 전용이다. 기본 배포는 레플리카 1.
+- 카탈로그 SQLite는 서버만 쓰고 인덱서는 같은 호스트에서 읽기 전용이다. 기본 K8s 인덱서 실행은 서버와 같은 노드의 Job이다. 기본 배포는 레플리카 1.
 
 **HTTP 질의 API (M12):**
 - `POST /v1/graphs/{target}/query` JSON `{ query, parameters? }`. 응답은 열 이름과 행, 또는 오류 `{code,message}`.

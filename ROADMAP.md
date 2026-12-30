@@ -44,13 +44,14 @@
 - D15: 루프백 개발은 평문·선택적 no-auth를 허용한다. 루프백이 아닌 listen은 토큰 인증을 요구하고, 배포 기본은 TLS다. Bolt 비밀번호 필드에 토큰을 넣는다(Hydra·Neo4j 드라이버 관례).
 - D16: Bolt TLS는 현재 고정 버전 `boltr 0.3.1`의 `tls` feature(`tokio-rustls`)로 연다. `boltr` 0.5 업그레이드는 MSRV가 1.94를 넘기 전에는 하지 않는다.
 - D17: 공개 질의의 첫 표면은 Bolt다. 드라이버를 못 쓰는 클라이언트를 위한 HTTP 질의 API(`POST` JSON, 선택 NDJSON)는 Bolt 상품 운영(M10) 다음 M12에 둔다. 관리 HTTP와 포트를 나눈다.
-- D18: M11 배포 전에 M8.5 프로덕션 하드닝을 출하 Gate로 둔다. 설계에 있으나 MVP 구현이 생략한 세대 캐시, 배치 수화, 누락 행 drop, 진짜 스트리밍, 게시 fsync, PG 스냅샷 빌드는 M11 전에 닫는다.
+- D18: M11 배포 전에 M8 결과 정확성과 M8.5 프로덕션 하드닝을 출하 Gate로 둔다. M8은 Cell DW 타입, `collect()` 리스트, 파서 쓰기 거절을 닫는다. M8.5는 세대 캐시, 배치 수화, 누락 행 drop, 진짜 스트리밍, 게시 fsync, PG 스냅샷 빌드를 닫는다.
 - D19: 토큰은 admin과 query로 나눈다. `/api/meta` 쓰기와 column sample은 admin이다. `table.scope_filter`/`default_filter`는 신뢰된 SQL 조각이므로 질의 토큰으로 매핑을 바꾸지 않는다. 각 역할은 로테이션용 복수 토큰을 동시에 허용한다.
-- D20: 기본 K8s는 카탈로그·인덱스 RWO 볼륨을 서버와 인덱서가 같은 노드에서 연다. RWX/NFS에 SQLite WAL과 `flock`을 두지 않는다. 인덱서가 관리 HTTP로 매핑을 받고 세대를 객체 저장소에 올리는 분리는 멀티 레플리카와 함께 M11 이후로 둔다.
+- D20: 기본 K8s는 카탈로그·인덱스 RWO 볼륨을 서버와 인덱서가 같은 노드에서 연다. 인덱서 기본 실행은 서버와 같은 노드의 Job이며, required `podAffinity`(`topologyKey: kubernetes.io/hostname`)로 고정한다. 상시 sidecar는 기본이 아니다. RWX/NFS에 SQLite WAL과 `flock`을 두지 않는다. 인덱서가 관리 HTTP로 매핑을 받고 세대를 객체 저장소에 올리는 분리는 멀티 레플리카와 함께 M11 이후로 둔다.
 - D21: `/readyz`는 카탈로그와 `default_target`(없으면 구성된 타깃)의 풀·게시 세대를 본다. 다른 타깃의 일시 장애로 Pod 전체를 Service에서 내리지 않는다. probe는 백그라운드 검사 결과를 본다.
-- D22: `/health`·`/readyz`·`/metrics`는 토큰 없이 받는다. `/api/*`와 질의 HTTP는 토큰을 요구한다. kubelet probe와 Prometheus 스크래퍼가 관리 토큰을 갖지 않게 한다.
+- D22: `/health`·`/readyz`는 토큰 없이 받는다. `/metrics`도 토큰 없이 받되 클러스터 내부에서만 연다. 관리 HTTP가 Ingress로 공개되면 `/health`·`/readyz`·`/metrics`는 공개하지 않는 ops listen으로 옮긴다. `/api/*`와 질의 HTTP는 토큰을 요구한다. kubelet probe와 Prometheus 스크래퍼가 관리 토큰을 갖지 않게 한다.
 - 레퍼런스 재분석 산출: 반영/비반영은 이 파일 재료 표, 계약은 ARCHITECTURE, 이후 내부 형태는 각 crate `DESIGN.md`의 **이후** 절.
 - 2026-12-30 솔루션 아키텍트 검토 반영: MVP 구현 갭은 M8·M8.5, 토큰 분리·ROUTE advertise·probe 비인증·같은 노드 RWO·Day-2 rollback/백업은 M9–M11. 객체 저장소 세대 게시와 PG CancelRequest는 미결정.
+- 2026-12-30 방향 확정: K8s 인덱서는 같은 노드 Job + `podAffinity`(D20). sidecar와 HTTP 카탈로그 분리는 첫 출하 기본이 아니다. `/metrics`는 내부 전용(D22). M8·M8.5는 M11 이전 Gate(D18).
 
 ## 남은 일
 
@@ -135,7 +136,7 @@
 
 HydraDB가 광고하는 읽기 방언과 loom Hydra 대체가 요구하는 읽기를 맞추고, 현재 평가기가 깨뜨리는 결과 타입을 고친다. 쓰기는 계속 거절한다.
 
-성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. `created_at` 같은 식별자가 있는 읽기 질의는 거절되지 않는다. Decimal·날짜·UUID는 문자열로 뭉개지지 않고, `collect()`는 리스트를 반환한다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
+M11 이전 출하 Gate다. 성공: `UNION`/`UNION ALL`, `count(DISTINCT)`, `min`/`max`, `CONTAINS`/`ENDS WITH`가 고정 세대에서 기대 행을 반환한다. `created_at` 같은 식별자가 있는 읽기 질의는 거절되지 않는다. Decimal·날짜·UUID는 문자열로 뭉개지지 않고, `collect()`는 리스트를 반환한다. 스키마 발견은 매핑 카탈로그다. `*1..n`은 reachability다.
 
 - [ ] D12: 스키마 발견은 `/api/meta`·세대 `mapping.json`. Hydra 인트로스펙트 Cypher 비채택
 - [ ] `UNION` / `UNION ALL`: 읽기만, 팔 열 이름 동일, 혼합·중첩 거절
@@ -189,7 +190,7 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 - [ ] D16: Bolt TLS(`boltr` `tls` feature). 인증서·키 경로 설정. 평문 `bolt://`는 루프백 개발만
 - [ ] 관리 HTTP TLS(인증서 설정 시). Host allowlist와 함께
 - [ ] `OVERGRAPH_BOLT_ADVERTISE_ADDR`는 클라이언트가 재접속할 `host:port`다. bind 주소 `0.0.0.0`을 ROUTE에 넣지 않는다
-- [ ] D22: `GET /health`·`GET /readyz`·`GET /metrics`는 비인증. `/api/*`는 토큰. `/metrics`는 Prometheus, 히스토그램 단위는 이름에
+- [ ] D22: `GET /health`·`GET /readyz`는 비인증. `/metrics`는 비인증·클러스터 내부 전용. 관리 HTTP가 공개되면 ops listen을 분리한다. `/api/*`는 토큰. `/metrics`는 Prometheus, 히스토그램 단위는 이름에
 - [ ] D21: `/readyz` 정책과 백그라운드 준비 검사. 종료 중이면 실패
 - [ ] Bolt `RESET`/연결 종료 시 취소 플래그를 세우고, CPU 루프가 플래그를 본다. 이미 실행 중인 Postgres SELECT의 상한은 `statement_timeout`이다. 예산 초과는 절단 성공이 아니라 실패
 - [ ] SIGTERM 시 신규 수락 중단, 진행 중 질의는 상한 시간 안에 끝낸 뒤 종료
@@ -199,12 +200,12 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 ### M11 — 출하 패키지와 배포
 
-성공: CI가 워크스페이스 테스트와 라이선스·권고 검사를 통과시키고, 컨테이너로 서버·인덱서를 띄우며, 단일 레플리카 k8s에서 readiness probe가 동작한다. 빈 `deploy/` stub은 만들지 않고, 이 마일스톤에서 실제 파일과 함께 만든다. M8.5가 끝나기 전에는 시작하지 않는다.
+성공: CI가 워크스페이스 테스트와 라이선스·권고 검사를 통과시키고, 컨테이너로 서버·인덱서를 띄우며, 단일 레플리카 k8s에서 readiness probe가 동작한다. 빈 `deploy/` stub은 만들지 않고, 이 마일스톤에서 실제 파일과 함께 만든다. M8과 M8.5가 끝나기 전에는 시작하지 않는다.
 
 - [ ] `.github/workflows/ci.yml`: `cargo fmt --all --check`, clippy, `cargo test --workspace`, `cargo deny check`, `cargo audit`. Postgres는 서비스 컨테이너. 허용 라이선스에 ELv2를 넣지 않는다
 - [ ] Dockerfile: 런타임 이미지에 `overgraph-server`와 `overgraph-indexer`. non-root
 - [ ] `deploy/SETUP.md`: 시크릿은 env/Secret, 카탈로그·인덱스 볼륨, `pool_max` × 레플리카 ≤ 타깃 `max_connections`, ETL 후 인덱서, advertise 주소, catalog `VACUUM INTO` 백업, 세대 rollback
-- [ ] D20: `deploy/k8s/base/`: replicas 1, RWO PVC, 인덱서 Job은 서버와 같은 노드. readiness `/readyz`, Bolt·관리 포트 분리. Bolt advertise는 Service DNS
+- [ ] D20: `deploy/k8s/base/`: replicas 1, RWO PVC, 인덱서 Job + required `podAffinity`(같은 hostname). 서버 Pod sidecar로 인덱서를 상시 두지 않는다. readiness `/readyz`, Bolt·관리·ops 포트 분리. Bolt advertise는 Service DNS. `/metrics`는 Ingress에 올리지 않는다
 - [ ] 카탈로그 SQLite는 서버 rw + 인덱서 RO, 같은 호스트. `PRAGMA user_version` 마이그레이션. 멀티 레플리카는 카탈로그 저장을 옮기기 전에는 하지 않음
 - [ ] README에 컨테이너 quickstart 링크. 계약 본문은 ARCHITECTURE로만 연결
 
