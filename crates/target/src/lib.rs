@@ -11,9 +11,9 @@ pub use compile::{compile_view_select, CompiledSelect};
 pub use dialect::Dialect;
 pub use error::TargetError;
 pub use guard::assert_read_select;
-pub use pool::TargetPool;
+pub use pool::{BuildScan, TargetPool};
 pub use query::{
     hydrate_by_keys, introspect_table_columns, introspect_tables, select_start_keys,
-    stream_view_columns, ColumnInfo,
+    stream_view_columns, stream_view_columns_scan, ColumnInfo,
 };
 pub use value::TargetValue;

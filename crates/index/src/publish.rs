@@ -31,6 +31,21 @@ pub fn atomic_swap_current(
     Ok(())
 }
 
+pub fn list_generations(root: &Path, target: &str) -> Result<Vec<String>, IndexError> {
+    let gens = generations_dir(root, target);
+    if !gens.exists() {
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<String> = fs::read_dir(&gens)
+        .map_err(IndexError::io)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    ids.sort();
+    Ok(ids)
+}
+
 pub fn read_current(root: &Path, target: &str) -> Result<Option<String>, IndexError> {
     let path = current_path(root, target);
     if !path.exists() {

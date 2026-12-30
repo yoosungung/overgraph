@@ -1,4 +1,4 @@
-use overgraph_indexer::parse_args;
+use overgraph_indexer::{parse_args, parse_command, Command};
 
 fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
@@ -70,4 +70,38 @@ fn rejects_missing_or_duplicate_target_backend() {
         "postgres://127.0.0.1/postgres",
     ]));
     assert!(both.is_err());
+}
+
+#[test]
+fn parses_list_generations_and_rollback() {
+    match parse_command(&args(&[
+        "overgraph-indexer",
+        "list-generations",
+        "--index-root",
+        "./index",
+        "--target",
+        "dw",
+    ]))
+    .unwrap()
+    {
+        Command::ListGenerations { target, .. } => assert_eq!(target, "dw"),
+        other => panic!("{other:?}"),
+    }
+    match parse_command(&args(&[
+        "overgraph-indexer",
+        "rollback",
+        "--index-root",
+        "./index",
+        "--target",
+        "dw",
+        "--generation",
+        "20261230T010203Zabcd",
+    ]))
+    .unwrap()
+    {
+        Command::Rollback { generation, .. } => {
+            assert_eq!(generation, "20261230T010203Zabcd")
+        }
+        other => panic!("{other:?}"),
+    }
 }

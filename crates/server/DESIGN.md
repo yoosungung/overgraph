@@ -46,7 +46,11 @@ cargo run -p overgraph-server -- --config crates/server/examples/dart/config.tom
 | `OVERGRAPH_MAX_ROWS` | 질의 결과 행 상한 |
 | `OVERGRAPH_MAX_FRONTIER` | 멀티홉 중간 frontier 확장 상한 |
 | `OVERGRAPH_MAX_HYDRATE_KEYS` | 수화 고유 키 상한 |
+| `OVERGRAPH_MAX_EDGES` | 질의당 스캔 엣지 상한 |
+| `OVERGRAPH_MAX_INTERMEDIATE_ROWS` | 질의당 중간 행 상한 |
 | `OVERGRAPH_TIMEOUT_MS` | 질의 및 타깃 `statement_timeout` 밀리초 |
+| `OVERGRAPH_ACQUIRE_TIMEOUT_MS` | 타깃 풀 연결 획득 상한. 생략 시 `timeout_ms` |
+| `OVERGRAPH_EAGER_REVERSE` | 세대 로드 시 역방향 CSC를 미리 전치. 기본 false |
 | `OVERGRAPH_BOLT_MAX_CONNS` | Bolt 동시 연결 수 상한 |
 | `OVERGRAPH_POOL_MAX` | 타깃별 `sqlx` 커넥션 풀 상한 |
 

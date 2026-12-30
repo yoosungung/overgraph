@@ -66,15 +66,11 @@ async fn dart_puppy_officer_query_matches_sql() {
     .await
     .unwrap();
 
-    let engine = Engine {
-        index_root: index_root.clone(),
-        pool: pool.clone(),
-        limits: overgraph_engine::Limits {
-            max_rows: 10_000,
-            max_frontier: 10_000,
-            max_hydrate_keys: 10_000,
-        },
-    };
+    let engine = Engine::new(
+        index_root.clone(),
+        pool.clone(),
+        overgraph_engine::Limits::default(),
+    );
 
     let officers = engine
         .execute(
@@ -154,7 +150,11 @@ async fn dart_puppy_officer_query_matches_sql() {
         max_rows: 10_000,
         max_frontier: 10_000,
         max_hydrate_keys: 10_000,
+        max_edges: 100_000,
+        max_intermediate_rows: 100_000,
         timeout_ms: 120_000,
+        acquire_timeout_ms: 120_000,
+        eager_reverse: false,
         bolt_max_conns: 8,
         pool_max: 4,
         targets: vec![TargetConfig {

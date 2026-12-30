@@ -101,11 +101,7 @@ async fn world() -> (tempfile::TempDir, Engine) {
     .unwrap();
     (
         dir,
-        Engine {
-            index_root,
-            pool: tpool,
-            limits: overgraph_engine::Limits::default(),
-        },
+        Engine::new(index_root, tpool, overgraph_engine::Limits::default()),
     )
 }
 

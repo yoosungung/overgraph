@@ -2,11 +2,11 @@ mod error;
 mod eval;
 mod parser;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use overgraph_index::{decode_key, encode_key, pin_current, PinnedGeneration};
+use overgraph_index::{decode_key, encode_key, GenerationStore, PinnedGeneration};
 use overgraph_target::{hydrate_by_keys, select_start_keys, TargetPool, TargetValue};
 use serde_json::Value;
 
@@ -25,6 +25,8 @@ pub struct Limits {
     pub max_rows: usize,
     pub max_frontier: usize,
     pub max_hydrate_keys: usize,
+    pub max_edges: usize,
+    pub max_intermediate_rows: usize,
 }
 
 impl Default for Limits {
@@ -33,20 +35,32 @@ impl Default for Limits {
             max_rows: 10_000,
             max_frontier: 10_000,
             max_hydrate_keys: 10_000,
+            max_edges: 100_000,
+            max_intermediate_rows: 100_000,
         }
     }
 }
 
 struct Budget {
-    keys: std::collections::HashSet<Vec<u8>>,
+    keys: HashSet<Vec<u8>>,
     max_hydrate_keys: usize,
+    edges: usize,
+    max_edges: usize,
+    intermediate: usize,
+    max_intermediate_rows: usize,
+    missing: u64,
 }
 
 impl Budget {
-    fn new(max_hydrate_keys: usize) -> Self {
+    fn new(limits: &Limits) -> Self {
         Self {
-            keys: std::collections::HashSet::new(),
-            max_hydrate_keys,
+            keys: HashSet::new(),
+            max_hydrate_keys: limits.max_hydrate_keys,
+            edges: 0,
+            max_edges: limits.max_edges,
+            intermediate: 0,
+            max_intermediate_rows: limits.max_intermediate_rows,
+            missing: 0,
         }
     }
 
@@ -57,21 +71,59 @@ impl Budget {
         }
         Ok(())
     }
+
+    fn scan_edge(&mut self) -> Result<(), EngineError> {
+        self.edges += 1;
+        if self.edges > self.max_edges {
+            return Err(EngineError::Execute("edge scan limit exceeded".into()));
+        }
+        Ok(())
+    }
+
+    fn intermediate_row(&mut self) -> Result<(), EngineError> {
+        self.intermediate += 1;
+        if self.intermediate > self.max_intermediate_rows {
+            return Err(EngineError::Execute(
+                "intermediate row limit exceeded".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug)]
 pub struct QueryOutput {
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Cell>>,
+    pub missing_hydrate_rows: u64,
 }
 
 pub struct Engine {
     pub index_root: std::path::PathBuf,
     pub pool: TargetPool,
     pub limits: Limits,
+    generations: GenerationStore,
 }
 
 impl Engine {
+    pub fn new(index_root: std::path::PathBuf, pool: TargetPool, limits: Limits) -> Self {
+        Self::with_eager_reverse(index_root, pool, limits, false)
+    }
+
+    pub fn with_eager_reverse(
+        index_root: std::path::PathBuf,
+        pool: TargetPool,
+        limits: Limits,
+        eager_reverse: bool,
+    ) -> Self {
+        Self {
+            generations: GenerationStore::new(&index_root).with_eager_reverse(eager_reverse),
+            index_root,
+            pool,
+            limits,
+        }
+    }
+
     pub async fn execute(
         &self,
         target: &str,
@@ -79,16 +131,39 @@ impl Engine {
         params: HashMap<String, TargetValue>,
     ) -> Result<QueryOutput, EngineError> {
         let stmt = parse(cypher)?;
-        let pinned = pin_current(&self.index_root, target)?;
+        let pinned = self.generations.pin(target)?;
+        let mut missing = 0u64;
         let out = if stmt.arms.len() == 1 {
-            execute_pattern(&self.pool, &pinned, &stmt.arms[0], &params, &self.limits).await?
+            execute_pattern(
+                &self.pool,
+                &pinned,
+                &stmt.arms[0],
+                &params,
+                &self.limits,
+                &mut missing,
+            )
+            .await?
         } else {
-            execute_union(&self.pool, &pinned, &stmt, &params, &self.limits).await?
+            execute_union(
+                &self.pool,
+                &pinned,
+                &stmt,
+                &params,
+                &self.limits,
+                &mut missing,
+            )
+            .await?
         };
         if out.rows.len() > self.limits.max_rows {
             return Err(EngineError::Execute("row limit exceeded".into()));
         }
-        Ok(out)
+        if missing > 0 {
+            eprintln!("overgraph: dropped {missing} rows whose keys are missing from the target");
+        }
+        Ok(QueryOutput {
+            missing_hydrate_rows: missing,
+            ..out
+        })
     }
 }
 
@@ -98,11 +173,12 @@ async fn execute_union(
     stmt: &parser::Statement,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     let mut columns: Option<Vec<String>> = None;
     let mut rows = Vec::new();
     for arm in &stmt.arms {
-        let out = execute_pattern(pool, pinned, arm, params, limits).await?;
+        let out = execute_pattern(pool, pinned, arm, params, limits, missing).await?;
         match &columns {
             Some(expected) if expected != &out.columns => {
                 return Err(EngineError::Execute(
@@ -120,6 +196,7 @@ async fn execute_union(
     Ok(QueryOutput {
         columns: columns.unwrap_or_default(),
         rows,
+        missing_hydrate_rows: *missing,
     })
 }
 
@@ -129,18 +206,19 @@ async fn execute_pattern(
     query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     if needs_pipeline(query) {
-        return execute_pipeline(pool, pinned, query, params, limits).await;
+        return execute_pipeline(pool, pinned, query, params, limits, missing).await;
     }
     let rel0 = &query.pattern.rels[0];
     if rel0.min_hops != 1 || rel0.max_hops != 1 {
-        return execute_varlen(pool, pinned, query, params, limits).await;
+        return execute_varlen(pool, pinned, query, params, limits, missing).await;
     }
     if query.pattern.rels.len() > 1 {
-        return execute_chain(pool, pinned, query, params, limits).await;
+        return execute_chain(pool, pinned, query, params, limits, missing).await;
     }
-    execute_hop(pool, pinned, query, params, limits).await
+    execute_hop(pool, pinned, query, params, limits, missing).await
 }
 
 fn needs_pipeline(query: &Query) -> bool {
@@ -160,6 +238,7 @@ async fn execute_hop(
     query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     let hop = &query.hop;
     let start_label = hop
@@ -212,8 +291,8 @@ async fn execute_hop(
         None,
     )?;
     let expand_from_end = start_filters.is_empty() && !end_filters.is_empty();
-    let mut budget = Budget::new(limits.max_hydrate_keys);
-    let mut rows = Vec::new();
+    let mut budget = Budget::new(limits);
+    let mut hops = Vec::new();
     if expand_from_end {
         let ords = candidate_ordinals(
             pool,
@@ -232,40 +311,9 @@ async fn execute_hop(
                 edge_index.reverse().expand(ord)
             };
             for (dst, edge_ord) in pairs {
-                let mut row = Row {
-                    vars: HashMap::new(),
-                };
-                row.vars.insert(
-                    end_var.clone(),
-                    hydrate_node(
-                        pool,
-                        pinned,
-                        node_end,
-                        end_table,
-                        &end_keys,
-                        ord,
-                        &mut budget,
-                    )
-                    .await?,
-                );
-                row.vars.insert(
-                    start_var.clone(),
-                    hydrate_node(
-                        pool,
-                        pinned,
-                        node_start,
-                        start_table,
-                        &start_keys,
-                        dst,
-                        &mut budget,
-                    )
-                    .await?,
-                );
-                row.vars.insert(
-                    rel_var.clone(),
-                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
-                );
-                rows.push(row);
+                budget.scan_edge()?;
+                budget.intermediate_row()?;
+                hops.push((dst, ord, edge_ord));
             }
         }
     } else {
@@ -286,66 +334,84 @@ async fn execute_hop(
                 edge_index.forward.expand(ord)
             };
             for (dst, edge_ord) in pairs {
-                let mut row = Row {
-                    vars: HashMap::new(),
-                };
-                row.vars.insert(
-                    start_var.clone(),
-                    hydrate_node(
-                        pool,
-                        pinned,
-                        node_start,
-                        start_table,
-                        &start_keys,
-                        ord,
-                        &mut budget,
-                    )
-                    .await?,
-                );
-                row.vars.insert(
-                    end_var.clone(),
-                    hydrate_node(
-                        pool,
-                        pinned,
-                        node_end,
-                        end_table,
-                        &end_keys,
-                        dst,
-                        &mut budget,
-                    )
-                    .await?,
-                );
-                row.vars.insert(
-                    rel_var.clone(),
-                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
-                );
-                rows.push(row);
+                budget.scan_edge()?;
+                budget.intermediate_row()?;
+                hops.push((ord, dst, edge_ord));
             }
         }
     }
+
+    let start_ords: Vec<u32> = hops.iter().map(|(s, _, _)| *s).collect();
+    let end_ords: Vec<u32> = hops.iter().map(|(_, e, _)| *e).collect();
+    let edge_ords: Vec<u64> = hops.iter().map(|(_, _, r)| *r).collect();
+    let start_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        node_start,
+        start_table,
+        &start_keys,
+        &start_ords,
+        &mut budget,
+        skip_hydrate(query, &start_var, &start_keys, &hop.start),
+    )
+    .await?;
+    let end_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        node_end,
+        end_table,
+        &end_keys,
+        &end_ords,
+        &mut budget,
+        skip_hydrate(query, &end_var, &end_keys, &hop.end),
+    )
+    .await?;
+    let rel_maps = hydrate_edges_batch(
+        pool,
+        pinned,
+        edge,
+        &edge_ords,
+        &mut budget,
+        skip_edge_hydrate(query, &rel_var, edge, &hop.rel),
+    )
+    .await?;
+
+    let mut rows = Vec::new();
+    for (start_ord, end_ord, edge_ord) in hops {
+        let Some(start_hyd) = start_maps.get(&start_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        let Some(end_hyd) = end_maps.get(&end_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        let Some(rel_hyd) = rel_maps.get(&edge_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        let mut row = Row {
+            vars: HashMap::new(),
+        };
+        row.vars.insert(start_var.clone(), start_hyd.clone());
+        row.vars.insert(end_var.clone(), end_hyd.clone());
+        row.vars.insert(rel_var.clone(), rel_hyd.clone());
+        rows.push(row);
+    }
+    *missing += budget.missing;
 
     if let Some(expr) = &query.where_clause {
         rows = filter_rows(rows, expr, params)?;
     }
     let (columns, out) = project(query, rows)?;
-    Ok(QueryOutput { columns, rows: out })
+    Ok(QueryOutput {
+        columns,
+        rows: out,
+        missing_hydrate_rows: *missing,
+    })
 }
 
-async fn hydrate_node(
-    pool: &TargetPool,
-    pinned: &PinnedGeneration,
-    node: &Value,
-    table: &overgraph_index::KeyTable,
-    key_cols: &[String],
-    ord: u32,
-    budget: &mut Budget,
-) -> Result<HashMap<String, Cell>, EngineError> {
-    let bytes = table
-        .key(ord)
-        .ok_or_else(|| EngineError::Execute("bad ordinal".into()))?;
-    budget.touch(bytes)?;
-    let key_vals = decode_key(bytes)?;
-    let view = node["view"].as_str().unwrap();
+fn node_prop_cols(node: &Value, key_cols: &[String]) -> Vec<String> {
     let mut cols = key_cols.to_vec();
     if let Some(props) = node.get("properties").and_then(|v| v.as_array()) {
         for p in props {
@@ -356,77 +422,324 @@ async fn hydrate_node(
             }
         }
     }
-    let key_vals = coerce_key_vals(&pinned.mapping, view, key_cols, key_vals);
+    cols
+}
+
+fn map_from_row(
+    docs: &[Value],
+    view: &str,
+    cols: &[String],
+    row: &[TargetValue],
+) -> HashMap<String, Cell> {
+    let mut map = HashMap::new();
+    for (i, c) in cols.iter().enumerate() {
+        map.insert(c.clone(), hydrated_cell(docs, view, c, row[i].clone()));
+    }
+    map
+}
+
+fn key_map_from_vals(
+    docs: &[Value],
+    view: &str,
+    key_cols: &[String],
+    key_vals: &[TargetValue],
+) -> HashMap<String, Cell> {
+    let mut map = HashMap::new();
+    for (col, val) in key_cols.iter().zip(key_vals) {
+        map.insert(col.clone(), hydrated_cell(docs, view, col, val.clone()));
+    }
+    map
+}
+
+fn lookup_hydrated_row(
+    rows: &[Vec<TargetValue>],
+    docs: &[Value],
+    view: &str,
+    key_cols: &[String],
+    want: &[TargetValue],
+) -> Option<Vec<TargetValue>> {
+    for row in rows {
+        let got = coerce_key_vals(docs, view, key_cols, row[..key_cols.len()].to_vec());
+        if got == want {
+            return Some(row.clone());
+        }
+        let got_text: Vec<TargetValue> = got
+            .iter()
+            .map(|v| match v.as_key_string() {
+                Some(s) => TargetValue::String(s),
+                None => v.clone(),
+            })
+            .collect();
+        let want_text: Vec<TargetValue> = want
+            .iter()
+            .map(|v| match v.as_key_string() {
+                Some(s) => TargetValue::String(s),
+                None => v.clone(),
+            })
+            .collect();
+        if got_text == want_text {
+            return Some(row.clone());
+        }
+    }
+    None
+}
+
+async fn hydrate_nodes_batch(
+    pool: &TargetPool,
+    pinned: &PinnedGeneration,
+    node: &Value,
+    table: &overgraph_index::KeyTable,
+    key_cols: &[String],
+    ords: &[u32],
+    budget: &mut Budget,
+    skip: bool,
+) -> Result<HashMap<u32, HashMap<String, Cell>>, EngineError> {
+    let mut unique = ords.to_vec();
+    unique.sort();
+    unique.dedup();
+    let view = node["view"].as_str().unwrap();
+    let mut out = HashMap::new();
+    if unique.is_empty() {
+        return Ok(out);
+    }
+    if skip {
+        for ord in unique {
+            let bytes = table
+                .key(ord)
+                .ok_or_else(|| EngineError::Execute("bad ordinal".into()))?;
+            budget.touch(bytes)?;
+            let key_vals = coerce_key_vals(&pinned.mapping, view, key_cols, decode_key(bytes)?);
+            out.insert(
+                ord,
+                key_map_from_vals(&pinned.mapping, view, key_cols, &key_vals),
+            );
+        }
+        return Ok(out);
+    }
+    let cols = node_prop_cols(node, key_cols);
+    let mut keys = Vec::new();
+    let mut by_ord = Vec::new();
+    for ord in unique {
+        let bytes = table
+            .key(ord)
+            .ok_or_else(|| EngineError::Execute("bad ordinal".into()))?;
+        budget.touch(bytes)?;
+        let key_vals = coerce_key_vals(&pinned.mapping, view, key_cols, decode_key(bytes)?);
+        keys.push(key_vals);
+        by_ord.push(ord);
+    }
+    let max_rows = keys.len().saturating_mul(10).max(10);
     let rows = hydrate_by_keys(
         pool,
         &pinned.mapping,
         view,
         &cols,
         key_cols,
-        &[key_vals],
-        10,
+        &keys,
+        max_rows,
     )
     .await?;
-    let mut map = HashMap::new();
-    if let Some(r) = rows.first() {
-        for (i, c) in cols.iter().enumerate() {
-            map.insert(
-                c.clone(),
-                hydrated_cell(&pinned.mapping, view, c, r[i].clone()),
-            );
+    for (ord, key_vals) in by_ord.into_iter().zip(keys) {
+        if let Some(row) = lookup_hydrated_row(&rows, &pinned.mapping, view, key_cols, &key_vals) {
+            out.insert(ord, map_from_row(&pinned.mapping, view, &cols, &row));
         }
     }
-    Ok(map)
+    Ok(out)
 }
 
-async fn hydrate_edge(
+async fn hydrate_edges_batch(
     pool: &TargetPool,
     pinned: &PinnedGeneration,
     edge: &Value,
-    edge_ord: u64,
+    ords: &[u64],
     budget: &mut Budget,
-) -> Result<HashMap<String, Cell>, EngineError> {
-    let mut map = HashMap::new();
-    let Some(keys) = pinned.edge_keys.get(edge["name"].as_str().unwrap()) else {
-        return Ok(map);
-    };
-    let Some(bytes) = keys.get(edge_ord as usize) else {
-        return Ok(map);
-    };
-    budget.touch(bytes)?;
-    let key_vals = decode_key(bytes)?;
+    skip: bool,
+) -> Result<HashMap<u64, HashMap<String, Cell>>, EngineError> {
+    let mut unique = ords.to_vec();
+    unique.sort();
+    unique.dedup();
+    let mut out = HashMap::new();
     let key_cols = key_cols(edge);
-    let view = edge["view"].as_str().unwrap();
-    let mut cols = key_cols.clone();
-    if let Some(props) = edge.get("properties").and_then(|v| v.as_array()) {
-        for p in props {
-            if let Some(s) = p.as_str() {
-                if !cols.iter().any(|c| c == s) {
-                    cols.push(s.to_string());
-                }
-            }
+    let Some(keys_table) = pinned.edge_keys.get(edge["name"].as_str().unwrap()) else {
+        for ord in unique {
+            out.insert(ord, HashMap::new());
         }
+        return Ok(out);
+    };
+    let view = edge["view"].as_str().unwrap();
+    if skip || key_cols.is_empty() {
+        for ord in unique {
+            let Some(bytes) = keys_table.get(ord as usize) else {
+                continue;
+            };
+            budget.touch(bytes)?;
+            let key_vals = coerce_key_vals(&pinned.mapping, view, &key_cols, decode_key(bytes)?);
+            out.insert(
+                ord,
+                key_map_from_vals(&pinned.mapping, view, &key_cols, &key_vals),
+            );
+        }
+        return Ok(out);
     }
-    let key_vals = coerce_key_vals(&pinned.mapping, view, &key_cols, key_vals);
+    let cols = node_prop_cols(edge, &key_cols);
+    let mut keys = Vec::new();
+    let mut by_ord = Vec::new();
+    for ord in unique {
+        let Some(bytes) = keys_table.get(ord as usize) else {
+            continue;
+        };
+        budget.touch(bytes)?;
+        let key_vals = coerce_key_vals(&pinned.mapping, view, &key_cols, decode_key(bytes)?);
+        keys.push(key_vals);
+        by_ord.push(ord);
+    }
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    let max_rows = keys.len().saturating_mul(10).max(10);
     let rows = hydrate_by_keys(
         pool,
         &pinned.mapping,
         view,
         &cols,
         &key_cols,
-        &[key_vals],
-        10,
+        &keys,
+        max_rows,
     )
     .await?;
-    if let Some(r) = rows.first() {
-        for (i, c) in cols.iter().enumerate() {
-            map.insert(
-                c.clone(),
-                hydrated_cell(&pinned.mapping, view, c, r[i].clone()),
-            );
+    for (ord, key_vals) in by_ord.into_iter().zip(keys) {
+        if let Some(row) = lookup_hydrated_row(&rows, &pinned.mapping, view, &key_cols, &key_vals) {
+            out.insert(ord, map_from_row(&pinned.mapping, view, &cols, &row));
         }
     }
-    Ok(map)
+    Ok(out)
+}
+
+fn walk_expr_props(expr: &Expr, out: &mut HashMap<String, HashSet<String>>) {
+    match expr {
+        Expr::Prop { var, prop } => {
+            out.entry(var.clone()).or_default().insert(prop.clone());
+        }
+        Expr::Not(inner) | Expr::IsNull { expr: inner, .. } => walk_expr_props(inner, out),
+        Expr::And(a, b) | Expr::Or(a, b) => {
+            walk_expr_props(a, out);
+            walk_expr_props(b, out);
+        }
+        Expr::Cmp { left, right, .. }
+        | Expr::StartsWith { left, right }
+        | Expr::EndsWith { left, right }
+        | Expr::Contains { left, right } => {
+            walk_expr_props(left, out);
+            walk_expr_props(right, out);
+        }
+        Expr::In { left, list } => {
+            walk_expr_props(left, out);
+            for item in list {
+                walk_expr_props(item, out);
+            }
+        }
+        Expr::Name { .. } | Expr::Lit(_) => {}
+    }
+}
+
+fn referenced_props(query: &Query) -> HashMap<String, HashSet<String>> {
+    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+    for item in &query.returns {
+        match item {
+            ReturnItem::Prop { var, prop, .. } => {
+                out.entry(var.clone()).or_default().insert(prop.clone());
+            }
+            ReturnItem::Agg {
+                arg: Some((var, prop)),
+                ..
+            } => {
+                out.entry(var.clone()).or_default().insert(prop.clone());
+            }
+            _ => {}
+        }
+    }
+    if let Some(with) = &query.with_clause {
+        for item in &with.items {
+            if let ReturnItem::Prop { var, prop, .. } = item {
+                out.entry(var.clone()).or_default().insert(prop.clone());
+            }
+        }
+        if let Some(expr) = &with.where_clause {
+            walk_expr_props(expr, &mut out);
+        }
+    }
+    if let Some(expr) = &query.where_clause {
+        walk_expr_props(expr, &mut out);
+    }
+    for clause in &query.matches {
+        if let Some(expr) = &clause.where_clause {
+            walk_expr_props(expr, &mut out);
+        }
+        for node in &clause.pattern.nodes {
+            if let Some(var) = &node.var {
+                for (prop, _) in &node.props {
+                    out.entry(var.clone()).or_default().insert(prop.clone());
+                }
+            }
+        }
+        for rel in &clause.pattern.rels {
+            if let Some(var) = &rel.var {
+                for (prop, _) in &rel.props {
+                    out.entry(var.clone()).or_default().insert(prop.clone());
+                }
+            }
+        }
+    }
+    for node in &query.pattern.nodes {
+        if let Some(var) = &node.var {
+            for (prop, _) in &node.props {
+                out.entry(var.clone()).or_default().insert(prop.clone());
+            }
+        }
+    }
+    for rel in &query.pattern.rels {
+        if let Some(var) = &rel.var {
+            for (prop, _) in &rel.props {
+                out.entry(var.clone()).or_default().insert(prop.clone());
+            }
+        }
+    }
+    out
+}
+
+fn skip_hydrate(query: &Query, var: &str, key_cols: &[String], pat: &NodePat) -> bool {
+    if pat
+        .props
+        .iter()
+        .any(|(p, _)| !key_cols.iter().any(|k| k == p))
+    {
+        return false;
+    }
+    referenced_props(query)
+        .get(var)
+        .map(|props| props.iter().all(|p| key_cols.iter().any(|k| k == p)))
+        .unwrap_or(true)
+}
+
+fn skip_edge_hydrate(query: &Query, var: &str, edge: &Value, rel: &parser::RelPat) -> bool {
+    let keys = key_cols(edge);
+    let props: Vec<String> = edge
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if rel.props.iter().any(|(p, _)| !keys.iter().any(|k| k == p)) {
+        return false;
+    }
+    let referenced = referenced_props(query);
+    let Some(used) = referenced.get(var) else {
+        return props.iter().all(|p| keys.iter().any(|k| k == p)) || props.is_empty();
+    };
+    used.iter().all(|p| keys.iter().any(|k| k == p))
 }
 
 async fn execute_chain(
@@ -435,6 +748,7 @@ async fn execute_chain(
     query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     let pattern = &query.pattern;
     let start_label = pattern.nodes[0]
@@ -474,25 +788,28 @@ async fn execute_chain(
         limits.max_hydrate_keys,
     )
     .await?;
-    let mut budget = Budget::new(limits.max_hydrate_keys);
+    let mut budget = Budget::new(limits);
+    let start_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        start_node,
+        start_table,
+        &start_keys,
+        &start_ords,
+        &mut budget,
+        skip_hydrate(query, &start_var, &start_keys, &pattern.nodes[0]),
+    )
+    .await?;
     let mut frontier: Vec<(u32, Row, String)> = Vec::new();
     for ord in start_ords {
+        let Some(hyd) = start_maps.get(&ord) else {
+            budget.missing += 1;
+            continue;
+        };
         let mut row = Row {
             vars: HashMap::new(),
         };
-        row.vars.insert(
-            start_var.clone(),
-            hydrate_node(
-                pool,
-                pinned,
-                start_node,
-                start_table,
-                &start_keys,
-                ord,
-                &mut budget,
-            )
-            .await?,
-        );
+        row.vars.insert(start_var.clone(), hyd.clone());
         frontier.push((ord, row, start_label.clone()));
     }
 
@@ -518,7 +835,7 @@ async fn execute_chain(
             .clone()
             .unwrap_or_else(|| format!("n{}", i + 1));
         let rel_var = rel.var.clone().unwrap_or_else(|| format!("r{i}"));
-        let mut next_frontier = Vec::new();
+        let mut expanded = Vec::new();
         for (ord, row, _) in frontier {
             let pairs = if matches!(rel.dir, Dir::In) {
                 edge_index.reverse().expand(ord)
@@ -526,26 +843,47 @@ async fn execute_chain(
                 edge_index.forward.expand(ord)
             };
             for (dst, edge_ord) in pairs {
-                let mut nrow = row.clone();
-                nrow.vars.insert(
-                    next_var.clone(),
-                    hydrate_node(
-                        pool,
-                        pinned,
-                        next_node,
-                        next_table,
-                        &next_keys,
-                        dst,
-                        &mut budget,
-                    )
-                    .await?,
-                );
-                nrow.vars.insert(
-                    rel_var.clone(),
-                    hydrate_edge(pool, pinned, edge, edge_ord, &mut budget).await?,
-                );
-                next_frontier.push((dst, nrow, next_label.clone()));
+                budget.scan_edge()?;
+                budget.intermediate_row()?;
+                expanded.push((dst, row.clone(), edge_ord));
             }
+        }
+        let next_ords: Vec<u32> = expanded.iter().map(|(dst, _, _)| *dst).collect();
+        let edge_ords: Vec<u64> = expanded.iter().map(|(_, _, e)| *e).collect();
+        let next_maps = hydrate_nodes_batch(
+            pool,
+            pinned,
+            next_node,
+            next_table,
+            &next_keys,
+            &next_ords,
+            &mut budget,
+            skip_hydrate(query, &next_var, &next_keys, &pattern.nodes[i + 1]),
+        )
+        .await?;
+        let rel_maps = hydrate_edges_batch(
+            pool,
+            pinned,
+            edge,
+            &edge_ords,
+            &mut budget,
+            skip_edge_hydrate(query, &rel_var, edge, rel),
+        )
+        .await?;
+        let mut next_frontier = Vec::new();
+        for (dst, row, edge_ord) in expanded {
+            let Some(next_hyd) = next_maps.get(&dst) else {
+                budget.missing += 1;
+                continue;
+            };
+            let Some(rel_hyd) = rel_maps.get(&edge_ord) else {
+                budget.missing += 1;
+                continue;
+            };
+            let mut nrow = row;
+            nrow.vars.insert(next_var.clone(), next_hyd.clone());
+            nrow.vars.insert(rel_var.clone(), rel_hyd.clone());
+            next_frontier.push((dst, nrow, next_label.clone()));
         }
         if next_frontier.len() > limits.max_frontier {
             return Err(EngineError::Execute("frontier limit exceeded".into()));
@@ -558,7 +896,12 @@ async fn execute_chain(
         rows = filter_rows(rows, expr, params)?;
     }
     let (columns, out) = project(query, rows)?;
-    Ok(QueryOutput { columns, rows: out })
+    *missing += budget.missing;
+    Ok(QueryOutput {
+        columns,
+        rows: out,
+        missing_hydrate_rows: *missing,
+    })
 }
 
 async fn execute_varlen(
@@ -567,6 +910,7 @@ async fn execute_varlen(
     query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     let pattern = &query.pattern;
     let rel = &pattern.rels[0];
@@ -611,8 +955,8 @@ async fn execute_varlen(
         limits.max_hydrate_keys,
     )
     .await?;
-    let mut budget = Budget::new(limits.max_hydrate_keys);
-    let mut rows = Vec::new();
+    let mut budget = Budget::new(limits);
+    let mut pairs = Vec::new();
     for start in start_ords {
         let reached = reachability(
             edge_index,
@@ -623,43 +967,63 @@ async fn execute_varlen(
             limits.max_frontier,
         )?;
         for dst in reached {
-            let mut row = Row {
-                vars: HashMap::new(),
-            };
-            row.vars.insert(
-                start_var.clone(),
-                hydrate_node(
-                    pool,
-                    pinned,
-                    start_node,
-                    start_table,
-                    &key_cols(start_node),
-                    start,
-                    &mut budget,
-                )
-                .await?,
-            );
-            row.vars.insert(
-                end_var.clone(),
-                hydrate_node(
-                    pool,
-                    pinned,
-                    end_node,
-                    end_table,
-                    &key_cols(end_node),
-                    dst,
-                    &mut budget,
-                )
-                .await?,
-            );
-            rows.push(row);
+            budget.intermediate_row()?;
+            pairs.push((start, dst));
         }
+    }
+    let start_keys = key_cols(start_node);
+    let end_keys = key_cols(end_node);
+    let start_list: Vec<u32> = pairs.iter().map(|(s, _)| *s).collect();
+    let end_list: Vec<u32> = pairs.iter().map(|(_, d)| *d).collect();
+    let start_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        start_node,
+        start_table,
+        &start_keys,
+        &start_list,
+        &mut budget,
+        skip_hydrate(query, &start_var, &start_keys, &pattern.nodes[0]),
+    )
+    .await?;
+    let end_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        end_node,
+        end_table,
+        &end_keys,
+        &end_list,
+        &mut budget,
+        skip_hydrate(query, &end_var, &end_keys, &pattern.nodes[1]),
+    )
+    .await?;
+    let mut rows = Vec::new();
+    for (start, dst) in pairs {
+        let Some(start_hyd) = start_maps.get(&start) else {
+            budget.missing += 1;
+            continue;
+        };
+        let Some(end_hyd) = end_maps.get(&dst) else {
+            budget.missing += 1;
+            continue;
+        };
+        let mut row = Row {
+            vars: HashMap::new(),
+        };
+        row.vars.insert(start_var.clone(), start_hyd.clone());
+        row.vars.insert(end_var.clone(), end_hyd.clone());
+        rows.push(row);
     }
     if let Some(expr) = &query.where_clause {
         rows = filter_rows(rows, expr, params)?;
     }
     let (columns, out) = project(query, rows)?;
-    Ok(QueryOutput { columns, rows: out })
+    *missing += budget.missing;
+    Ok(QueryOutput {
+        columns,
+        rows: out,
+        missing_hydrate_rows: *missing,
+    })
 }
 
 fn reachability(
@@ -914,6 +1278,7 @@ async fn execute_pipeline(
     query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
+    missing: &mut u64,
 ) -> Result<QueryOutput, EngineError> {
     let mut rows = vec![Row {
         vars: HashMap::new(),
@@ -921,15 +1286,30 @@ async fn execute_pipeline(
     if let Some(unwind) = &query.unwind {
         rows = unwind_rows(unwind, params)?;
     }
-    let mut budget = Budget::new(limits.max_hydrate_keys);
+    let mut budget = Budget::new(limits);
     for clause in &query.matches {
-        rows = apply_match(pool, pinned, rows, clause, params, limits, &mut budget).await?;
+        rows = apply_match(
+            pool,
+            pinned,
+            rows,
+            clause,
+            query,
+            params,
+            limits,
+            &mut budget,
+        )
+        .await?;
     }
     if let Some(with) = &query.with_clause {
         rows = apply_with(rows, with, params)?;
     }
     let (columns, out) = project(query, rows)?;
-    Ok(QueryOutput { columns, rows: out })
+    *missing += budget.missing;
+    Ok(QueryOutput {
+        columns,
+        rows: out,
+        missing_hydrate_rows: *missing,
+    })
 }
 
 fn unwind_rows(
@@ -973,6 +1353,7 @@ async fn apply_match(
     pinned: &Arc<PinnedGeneration>,
     inputs: Vec<Row>,
     clause: &MatchClause,
+    query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
     budget: &mut Budget,
@@ -984,6 +1365,7 @@ async fn apply_match(
             pinned,
             &input,
             &clause.pattern,
+            query,
             params,
             limits,
             budget,
@@ -1022,6 +1404,7 @@ async fn match_pattern(
     pinned: &Arc<PinnedGeneration>,
     input: &Row,
     pattern: &Pattern,
+    query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
     budget: &mut Budget,
@@ -1032,6 +1415,7 @@ async fn match_pattern(
             pinned,
             input,
             &pattern.nodes[0],
+            query,
             params,
             limits,
             budget,
@@ -1043,7 +1427,7 @@ async fn match_pattern(
             "pipeline MATCH currently supports node-only or 1-hop patterns".into(),
         ));
     }
-    match_hop(pool, pinned, input, pattern, params, limits, budget).await
+    match_hop(pool, pinned, input, pattern, query, params, limits, budget).await
 }
 
 async fn match_node(
@@ -1051,6 +1435,7 @@ async fn match_node(
     pinned: &Arc<PinnedGeneration>,
     input: &Row,
     node_pat: &NodePat,
+    query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
     budget: &mut Budget,
@@ -1083,14 +1468,28 @@ async fn match_node(
     };
     ords.sort();
     ords.dedup();
+    let maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        node,
+        table,
+        &keys,
+        &ords,
+        budget,
+        skip_hydrate(query, &var, &keys, node_pat),
+    )
+    .await?;
     let mut rows = Vec::new();
     for ord in ords {
-        let hydrated = hydrate_node(pool, pinned, node, table, &keys, ord, budget).await?;
-        if !props_match(&hydrated, &filters) {
+        let Some(hydrated) = maps.get(&ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        if !props_match(hydrated, &filters) {
             continue;
         }
         let mut row = input.clone();
-        row.vars.insert(var.clone(), hydrated);
+        row.vars.insert(var.clone(), hydrated.clone());
         rows.push(row);
     }
     Ok(rows)
@@ -1101,6 +1500,7 @@ async fn match_hop(
     pinned: &Arc<PinnedGeneration>,
     input: &Row,
     pattern: &Pattern,
+    query: &Query,
     params: &HashMap<String, TargetValue>,
     limits: &Limits,
     budget: &mut Budget,
@@ -1144,7 +1544,7 @@ async fn match_hop(
     let bound_end = bound_ordinal(input, &end_var, end_table, &end_keys)?;
     let expand_from_end = bound_start.is_none()
         && (bound_end.is_some() || (start_filters.is_empty() && !end_filters.is_empty()));
-    let mut rows = Vec::new();
+    let mut hops = Vec::new();
     if expand_from_end {
         let ords = if let Some(ord) = bound_end {
             vec![ord]
@@ -1172,30 +1572,9 @@ async fn match_hop(
                         continue;
                     }
                 }
-                let start_hyd = hydrate_node(
-                    pool,
-                    pinned,
-                    start_node,
-                    start_table,
-                    &start_keys,
-                    dst,
-                    budget,
-                )
-                .await?;
-                let end_hyd =
-                    hydrate_node(pool, pinned, end_node, end_table, &end_keys, ord, budget).await?;
-                let rel_hyd = hydrate_edge(pool, pinned, edge, edge_ord, budget).await?;
-                if !props_match(&start_hyd, &start_filters)
-                    || !props_match(&end_hyd, &end_filters)
-                    || !rel_props_match(&rel_hyd, rel, params, input)?
-                {
-                    continue;
-                }
-                let mut row = input.clone();
-                row.vars.insert(start_var.clone(), start_hyd);
-                row.vars.insert(end_var.clone(), end_hyd);
-                row.vars.insert(rel_var.clone(), rel_hyd);
-                rows.push(row);
+                budget.scan_edge()?;
+                budget.intermediate_row()?;
+                hops.push((dst, ord, edge_ord));
             }
         }
     } else {
@@ -1225,32 +1604,71 @@ async fn match_hop(
                         continue;
                     }
                 }
-                let start_hyd = hydrate_node(
-                    pool,
-                    pinned,
-                    start_node,
-                    start_table,
-                    &start_keys,
-                    ord,
-                    budget,
-                )
-                .await?;
-                let end_hyd =
-                    hydrate_node(pool, pinned, end_node, end_table, &end_keys, dst, budget).await?;
-                let rel_hyd = hydrate_edge(pool, pinned, edge, edge_ord, budget).await?;
-                if !props_match(&start_hyd, &start_filters)
-                    || !props_match(&end_hyd, &end_filters)
-                    || !rel_props_match(&rel_hyd, rel, params, input)?
-                {
-                    continue;
-                }
-                let mut row = input.clone();
-                row.vars.insert(start_var.clone(), start_hyd);
-                row.vars.insert(end_var.clone(), end_hyd);
-                row.vars.insert(rel_var.clone(), rel_hyd);
-                rows.push(row);
+                budget.scan_edge()?;
+                budget.intermediate_row()?;
+                hops.push((ord, dst, edge_ord));
             }
         }
+    }
+    let start_ords: Vec<u32> = hops.iter().map(|(s, _, _)| *s).collect();
+    let end_ords: Vec<u32> = hops.iter().map(|(_, e, _)| *e).collect();
+    let edge_ords: Vec<u64> = hops.iter().map(|(_, _, r)| *r).collect();
+    let start_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        start_node,
+        start_table,
+        &start_keys,
+        &start_ords,
+        budget,
+        skip_hydrate(query, &start_var, &start_keys, start_pat),
+    )
+    .await?;
+    let end_maps = hydrate_nodes_batch(
+        pool,
+        pinned,
+        end_node,
+        end_table,
+        &end_keys,
+        &end_ords,
+        budget,
+        skip_hydrate(query, &end_var, &end_keys, end_pat),
+    )
+    .await?;
+    let rel_maps = hydrate_edges_batch(
+        pool,
+        pinned,
+        edge,
+        &edge_ords,
+        budget,
+        skip_edge_hydrate(query, &rel_var, edge, rel),
+    )
+    .await?;
+    let mut rows = Vec::new();
+    for (start_ord, end_ord, edge_ord) in hops {
+        let Some(start_hyd) = start_maps.get(&start_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        let Some(end_hyd) = end_maps.get(&end_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        let Some(rel_hyd) = rel_maps.get(&edge_ord) else {
+            budget.missing += 1;
+            continue;
+        };
+        if !props_match(start_hyd, &start_filters)
+            || !props_match(end_hyd, &end_filters)
+            || !rel_props_match(rel_hyd, rel, params, input)?
+        {
+            continue;
+        }
+        let mut row = input.clone();
+        row.vars.insert(start_var.clone(), start_hyd.clone());
+        row.vars.insert(end_var.clone(), end_hyd.clone());
+        row.vars.insert(rel_var.clone(), rel_hyd.clone());
+        rows.push(row);
     }
     Ok(rows)
 }

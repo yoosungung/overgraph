@@ -42,6 +42,15 @@ pub fn pin_generation(
     target: &str,
     generation_id: &str,
 ) -> Result<Arc<PinnedGeneration>, IndexError> {
+    pin_generation_with(root, target, generation_id, false)
+}
+
+pub fn pin_generation_with(
+    root: &Path,
+    target: &str,
+    generation_id: &str,
+    eager_reverse: bool,
+) -> Result<Arc<PinnedGeneration>, IndexError> {
     let dir = generation_dir(root, target, generation_id);
     let pin_path = pin_lock_path(&dir);
     let pin = OpenOptions::new()
@@ -79,7 +88,11 @@ pub fn pin_generation(
     let mut edge_keys = HashMap::new();
     for rel in manifest.edge_counts.keys() {
         let csc = read_csc(&dir.join(format!("{rel}.csc")))?;
-        edges.insert(rel.clone(), EdgeIndex::new(rel.clone(), csc));
+        let index = EdgeIndex::new(rel.clone(), csc);
+        if eager_reverse {
+            let _ = index.reverse();
+        }
+        edges.insert(rel.clone(), index);
         let ek = dir.join("edges").join(format!("{rel}.keys"));
         if ek.exists() {
             edge_keys.insert(rel.clone(), read_edge_keys(&ek)?);

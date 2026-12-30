@@ -49,7 +49,11 @@ pub async fn start_world_with_max_rows(max_rows: usize) -> World {
         max_rows,
         max_frontier: 10_000,
         max_hydrate_keys: 10_000,
+        max_edges: 100_000,
+        max_intermediate_rows: 100_000,
         timeout_ms: 30_000,
+        acquire_timeout_ms: 30_000,
+        eager_reverse: false,
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {
@@ -95,7 +99,11 @@ pub async fn start_pg_world(url: &str) -> World {
         max_rows: 10_000,
         max_frontier: 10_000,
         max_hydrate_keys: 10_000,
+        max_edges: 100_000,
+        max_intermediate_rows: 100_000,
         timeout_ms: 30_000,
+        acquire_timeout_ms: 30_000,
+        eager_reverse: false,
         bolt_max_conns: 32,
         pool_max: 4,
         targets: vec![TargetConfig {

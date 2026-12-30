@@ -1,19 +1,62 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use overgraph_indexer::{build, parse_args, BuildRequest};
+use overgraph_index::{list_generations, read_current};
+use overgraph_indexer::{build, parse_command, rollback_generation, BuildRequest, Command};
 use overgraph_target::TargetPool;
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    let cli = match parse_args(&args) {
+    let command = match parse_command(&args) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("{e}");
             return ExitCode::from(2);
         }
     };
+    match command {
+        Command::ListGenerations { index_root, target } => {
+            match list_generations(Path::new(&index_root), &target) {
+                Ok(ids) => {
+                    let current = read_current(Path::new(&index_root), &target)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    for id in ids {
+                        if id == current {
+                            println!("{id} current");
+                        } else {
+                            println!("{id}");
+                        }
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Command::Rollback {
+            index_root,
+            target,
+            generation,
+        } => match rollback_generation(Path::new(&index_root), &target, &generation) {
+            Ok(()) => {
+                println!("current={generation}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(1)
+            }
+        },
+        Command::Build(cli) => run_build(cli).await,
+    }
+}
+
+async fn run_build(cli: overgraph_indexer::Cli) -> ExitCode {
     let pool = match (&cli.target_sqlite, &cli.target_postgres) {
         (Some(path), None) => TargetPool::connect_sqlite_readonly(path).await,
         (None, Some(url)) => {

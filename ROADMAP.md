@@ -157,19 +157,19 @@ M11 배포 전 출하 Gate다. DESIGN에 적혀 있으나 MVP가 생략한 질�
 
 성공: 같은 세대를 질의마다 다시 읽지 않고, 1-hop 결과 수화가 키 배치 SELECT이며, 타깃에서 사라진 키는 결과에서 빠진다. 인덱서는 view를 행 단위로 읽고, Postgres 빌드는 한 스냅샷을 본다. 이전 세대로 `current`를 되돌릴 수 있다.
 
-- [ ] D18: `GenerationStore`가 타깃별 `Arc<PinnedGeneration>`을 캐시하고 `current` 변경을 감지한다. 질의마다 전체 파일 체크섬·재로드·역방향 재전치를 하지 않는다
-- [ ] 엔진은 고유 키를 모아 `hydrate_by_keys` 청크로 수화한다. 키만 반환하고 잔여 필터가 없으면 타깃 수화를 생략한다
-- [ ] 구세대 키가 타깃에서 없으면 해당 결과 행을 제외하고 경고·카운터를 남긴다. 빈 속성 맵의 유령 행을 내지 않는다
-- [ ] Postgres 단일 키 수화 `= ANY($1)`는 Int·String뿐 아니라 Uuid·Decimal·Date·Timestamp·Timestamptz도 받는다
-- [ ] `stream_view_columns`는 `fetch()`로 행을 흘린다. `fetch_all()`로 전체를 올린 뒤 stream으로 감싸지 않는다
-- [ ] 인덱서 노드 키는 정렬된 한 벌만 유지한다. `seen`·`keys`·`keys.clone()`·`HashMap`으로 같은 키를 복제하지 않는다
-- [ ] `mapping.json`과 세대 디렉터리까지 `fsync`한 뒤 `current`를 바꾼다. `keys/*`·`.csc`는 현재도 파일 `sync_all`을 한다
-- [ ] Postgres 빌드는 한 연결에서 `REPEATABLE READ READ ONLY` 트랜잭션으로 노드·엣지 view를 읽는다. SQLite 빌드는 한 읽기 연결의 스냅샷을 쓴다
-- [ ] `overgraph-indexer list-generations` · `rollback --target <id> --generation <id>`
-- [ ] 세대 id는 `YYYYMMDDTHHMMSSZ`와 짧은 고유 접미사를 쓴다. millis 단독 id는 쓰지 않는다
-- [ ] 질의 예산에 스캔 엣지·중간 행을 추가한다. 초과 시 실패
-- [ ] 타깃 풀 `acquire_timeout`을 설정으로 노출한다. sqlx 기본 30초를 질의 timeout과 맞춘다
-- [ ] 세대 로드 시 역방향 eager 전치는 설정 옵션이다. 기본은 첫 역방향 질의의 `OnceLock`을 유지해도 된다
+- [x] D18: `GenerationStore`가 타깃별 `Arc<PinnedGeneration>`을 캐시하고 `current` 변경을 감지한다. 질의마다 전체 파일 체크섬·재로드·역방향 재전치를 하지 않는다
+- [x] 엔진은 고유 키를 모아 `hydrate_by_keys` 청크로 수화한다. 키만 반환하고 잔여 필터가 없으면 타깃 수화를 생략한다
+- [x] 구세대 키가 타깃에서 없으면 해당 결과 행을 제외하고 경고·카운터를 남긴다. 빈 속성 맵의 유령 행을 내지 않는다
+- [x] Postgres 단일 키 수화 `= ANY($1)`는 Int·String뿐 아니라 Uuid·Decimal·Date·Timestamp·Timestamptz도 받는다
+- [x] `stream_view_columns`는 `fetch()`로 행을 흘린다. `fetch_all()`로 전체를 올린 뒤 stream으로 감싸지 않는다
+- [x] 인덱서 노드 키는 정렬된 한 벌만 유지한다. `seen`·`keys`·`keys.clone()`·`HashMap`으로 같은 키를 복제하지 않는다
+- [x] `mapping.json`과 세대 디렉터리까지 `fsync`한 뒤 `current`를 바꾼다. `keys/*`·`.csc`는 현재도 파일 `sync_all`을 한다
+- [x] Postgres 빌드는 한 연결에서 `REPEATABLE READ READ ONLY` 트랜잭션으로 노드·엣지 view를 읽는다. SQLite 빌드는 한 읽기 연결의 스냅샷을 쓴다
+- [x] `overgraph-indexer list-generations` · `rollback --target <id> --generation <id>`
+- [x] 세대 id는 `YYYYMMDDTHHMMSSZ`와 짧은 고유 접미사를 쓴다. millis 단독 id는 쓰지 않는다
+- [x] 질의 예산에 스캔 엣지·중간 행을 추가한다. 초과 시 실패
+- [x] 타깃 풀 `acquire_timeout`을 설정으로 노출한다. sqlx 기본 30초를 질의 timeout과 맞춘다
+- [x] 세대 로드 시 역방향 eager 전치는 설정 옵션이다. 기본은 첫 역방향 질의의 `OnceLock`을 유지해도 된다
 
 ### M9 — 매핑 작성 카탈로그 (sql-mcp 작성 표면)
 

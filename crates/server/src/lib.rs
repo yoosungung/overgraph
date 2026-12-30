@@ -50,7 +50,13 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
     let mut engines = HashMap::new();
     let mut http_targets = BTreeMap::new();
     for target in &config.targets {
-        let pool = connect_target(target, config.pool_max, config.timeout_ms).await?;
+        let pool = connect_target(
+            target,
+            config.pool_max,
+            config.timeout_ms,
+            config.acquire_timeout_ms,
+        )
+        .await?;
         http_targets.insert(
             target.id.clone(),
             TargetHandle {
@@ -61,15 +67,18 @@ pub async fn start(config: Config) -> Result<RunningServer, ServerError> {
         engines.insert(
             target.id.clone(),
             TargetRuntime {
-                engine: Engine {
-                    index_root: config.index_root.clone(),
+                engine: Engine::with_eager_reverse(
+                    config.index_root.clone(),
                     pool,
-                    limits: overgraph_engine::Limits {
+                    overgraph_engine::Limits {
                         max_rows: config.max_rows,
                         max_frontier: config.max_frontier,
                         max_hydrate_keys: config.max_hydrate_keys,
+                        max_edges: config.max_edges,
+                        max_intermediate_rows: config.max_intermediate_rows,
                     },
-                },
+                    config.eager_reverse,
+                ),
             },
         );
     }
@@ -135,14 +144,24 @@ async fn connect_target(
     target: &crate::config::TargetConfig,
     pool_max: u32,
     timeout_ms: u64,
+    acquire_timeout_ms: u64,
 ) -> Result<TargetPool, ServerError> {
     match target.engine.as_str() {
-        "sqlite" => TargetPool::connect_sqlite_readonly_with(&target.url, pool_max)
-            .await
-            .map_err(|e| ServerError::Internal(format!("sqlite target {}: {e}", target.id))),
-        "postgres" => TargetPool::connect_postgres_readonly_with(&target.url, pool_max, timeout_ms)
-            .await
-            .map_err(|_| ServerError::Internal(format!("postgres target {} failed", target.id))),
+        "sqlite" => TargetPool::connect_sqlite_readonly_with_timeout(
+            &target.url,
+            pool_max,
+            acquire_timeout_ms,
+        )
+        .await
+        .map_err(|e| ServerError::Internal(format!("sqlite target {}: {e}", target.id))),
+        "postgres" => TargetPool::connect_postgres_readonly_with_timeout(
+            &target.url,
+            pool_max,
+            timeout_ms,
+            acquire_timeout_ms,
+        )
+        .await
+        .map_err(|_| ServerError::Internal(format!("postgres target {} failed", target.id))),
         other => Err(ServerError::Config(format!(
             "unsupported target engine {other}"
         ))),

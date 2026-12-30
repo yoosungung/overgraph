@@ -22,7 +22,11 @@ pub struct Config {
     pub max_rows: usize,
     pub max_frontier: usize,
     pub max_hydrate_keys: usize,
+    pub max_edges: usize,
+    pub max_intermediate_rows: usize,
     pub timeout_ms: u64,
+    pub acquire_timeout_ms: u64,
+    pub eager_reverse: bool,
     pub bolt_max_conns: usize,
     pub pool_max: u32,
     pub targets: Vec<TargetConfig>,
@@ -38,7 +42,11 @@ struct FileConfig {
     max_rows: Option<usize>,
     max_frontier: Option<usize>,
     max_hydrate_keys: Option<usize>,
+    max_edges: Option<usize>,
+    max_intermediate_rows: Option<usize>,
     timeout_ms: Option<u64>,
+    acquire_timeout_ms: Option<u64>,
+    eager_reverse: Option<bool>,
     bolt_max_conns: Option<usize>,
     pool_max: Option<u32>,
     targets: Option<Vec<FileTarget>>,
@@ -62,7 +70,11 @@ impl Config {
             max_rows: None,
             max_frontier: None,
             max_hydrate_keys: None,
+            max_edges: None,
+            max_intermediate_rows: None,
             timeout_ms: None,
+            acquire_timeout_ms: None,
+            eager_reverse: None,
             bolt_max_conns: None,
             pool_max: None,
             targets: None,
@@ -142,9 +154,23 @@ impl Config {
             max_hydrate_keys: env_parse("OVERGRAPH_MAX_HYDRATE_KEYS")?
                 .or(file.max_hydrate_keys)
                 .unwrap_or(10_000),
+            max_edges: env_parse("OVERGRAPH_MAX_EDGES")?
+                .or(file.max_edges)
+                .unwrap_or(100_000),
+            max_intermediate_rows: env_parse("OVERGRAPH_MAX_INTERMEDIATE_ROWS")?
+                .or(file.max_intermediate_rows)
+                .unwrap_or(100_000),
             timeout_ms: env_parse("OVERGRAPH_TIMEOUT_MS")?
                 .or(file.timeout_ms)
                 .unwrap_or(30_000),
+            acquire_timeout_ms: env_parse("OVERGRAPH_ACQUIRE_TIMEOUT_MS")?
+                .or(file.acquire_timeout_ms)
+                .or(env_parse("OVERGRAPH_TIMEOUT_MS")?)
+                .or(file.timeout_ms)
+                .unwrap_or(30_000),
+            eager_reverse: env_parse("OVERGRAPH_EAGER_REVERSE")?
+                .or(file.eager_reverse)
+                .unwrap_or(false),
             bolt_max_conns: env_parse("OVERGRAPH_BOLT_MAX_CONNS")?
                 .or(file.bolt_max_conns)
                 .unwrap_or(256),

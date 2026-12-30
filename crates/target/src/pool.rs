@@ -30,12 +30,21 @@ impl TargetPool {
         path: impl AsRef<Path>,
         max_connections: u32,
     ) -> Result<Self, TargetError> {
+        Self::connect_sqlite_readonly_with_timeout(path, max_connections, 30_000).await
+    }
+
+    pub async fn connect_sqlite_readonly_with_timeout(
+        path: impl AsRef<Path>,
+        max_connections: u32,
+        acquire_timeout_ms: u64,
+    ) -> Result<Self, TargetError> {
         let opts = SqliteConnectOptions::new()
             .filename(path.as_ref())
             .read_only(true)
             .pragma("query_only", "ON");
         let pool = SqlitePoolOptions::new()
             .max_connections(max_connections.max(1))
+            .acquire_timeout(Duration::from_millis(acquire_timeout_ms.max(1)))
             .connect_with(opts)
             .await
             .map_err(|e| TargetError::Internal(e.to_string()))?;
@@ -51,12 +60,24 @@ impl TargetPool {
         max_connections: u32,
         timeout_ms: u64,
     ) -> Result<Self, TargetError> {
+        Self::connect_postgres_readonly_with_timeout(url, max_connections, timeout_ms, timeout_ms)
+            .await
+    }
+
+    pub async fn connect_postgres_readonly_with_timeout(
+        url: &str,
+        max_connections: u32,
+        timeout_ms: u64,
+        acquire_timeout_ms: u64,
+    ) -> Result<Self, TargetError> {
         let opts: PgConnectOptions = url
             .parse()
             .map_err(|_| TargetError::Internal("invalid postgres url".into()))?;
         let timeout = format!("{timeout_ms}ms");
+        let acquire = Duration::from_millis(acquire_timeout_ms.max(1));
         let pool = PgPoolOptions::new()
             .max_connections(max_connections.max(1))
+            .acquire_timeout(acquire)
             .after_connect(move |conn, _| {
                 let timeout = timeout.clone();
                 Box::pin(async move {
@@ -77,6 +98,39 @@ impl TargetPool {
         Ok(Self::Postgres(pool))
     }
 
+    pub async fn begin_build_scan(&self) -> Result<BuildScan, TargetError> {
+        match self {
+            Self::Sqlite(pool) => {
+                let mut conn = pool
+                    .acquire()
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+                sqlx::query("BEGIN")
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+                Ok(BuildScan {
+                    sqlite: Some(conn),
+                    postgres: None,
+                })
+            }
+            Self::Postgres(pool) => {
+                let mut conn = pool
+                    .acquire()
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+                sqlx::query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| TargetError::Query(e.to_string()))?;
+                Ok(BuildScan {
+                    sqlite: None,
+                    postgres: Some(conn),
+                })
+            }
+        }
+    }
+
     pub async fn execute_write_should_fail(&self, sql: &str) -> Result<(), TargetError> {
         let sql = sql.to_string();
         match self {
@@ -91,6 +145,45 @@ impl TargetPool {
                 .map(|_| ())
                 .map_err(|e| TargetError::Query(e.to_string())),
         }
+    }
+}
+
+pub struct BuildScan {
+    sqlite: Option<sqlx::pool::PoolConnection<sqlx::Sqlite>>,
+    postgres: Option<sqlx::pool::PoolConnection<sqlx::Postgres>>,
+}
+
+impl BuildScan {
+    pub fn dialect(&self) -> Dialect {
+        if self.sqlite.is_some() {
+            Dialect::Sqlite
+        } else {
+            Dialect::Postgres
+        }
+    }
+
+    pub fn sqlite_conn(&mut self) -> Option<&mut sqlx::SqliteConnection> {
+        self.sqlite.as_mut().map(|c| &mut **c)
+    }
+
+    pub fn postgres_conn(&mut self) -> Option<&mut sqlx::PgConnection> {
+        self.postgres.as_mut().map(|c| &mut **c)
+    }
+
+    pub async fn finish(mut self) -> Result<(), TargetError> {
+        if let Some(mut conn) = self.sqlite.take() {
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+        }
+        if let Some(mut conn) = self.postgres.take() {
+            sqlx::query("COMMIT")
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| TargetError::Query(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 

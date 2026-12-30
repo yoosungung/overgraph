@@ -1,4 +1,5 @@
-use futures::stream::{self, BoxStream, StreamExt};
+use futures::stream::{BoxStream, StreamExt};
+use futures::TryStreamExt;
 use serde_json::Value;
 use sqlx::Row;
 
@@ -20,6 +21,41 @@ pub async fn stream_view_columns(
 ) -> Result<BoxStream<'static, Result<Vec<TargetValue>, TargetError>>, TargetError> {
     let compiled = compile_view_select(pool.dialect(), docs, view, Some(columns))?;
     fetch_stream(pool, compiled).await
+}
+
+pub async fn stream_view_columns_scan(
+    scan: &mut crate::pool::BuildScan,
+    docs: &[Value],
+    view: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<TargetValue>>, TargetError> {
+    let compiled = compile_view_select(scan.dialect(), docs, view, Some(columns))?;
+    assert_read_select(&compiled.sql)?;
+    if let Some(conn) = scan.sqlite_conn() {
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(compiled.sql.clone())).fetch(conn);
+        let mut out = Vec::new();
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?
+        {
+            out.push(decode_sqlite_row(&row, &compiled.columns)?);
+        }
+        return Ok(out);
+    }
+    if let Some(conn) = scan.postgres_conn() {
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(compiled.sql.clone())).fetch(conn);
+        let mut out = Vec::new();
+        while let Some(row) = rows
+            .try_next()
+            .await
+            .map_err(|e| TargetError::Query(e.to_string()))?
+        {
+            out.push(decode_pg_row(&row, &compiled.columns)?);
+        }
+        return Ok(out);
+    }
+    Err(TargetError::Internal("build scan has no connection".into()))
 }
 
 pub async fn hydrate_by_keys(
@@ -196,22 +232,19 @@ fn async_stream_sqlite(
     sql: String,
     cols: Vec<String>,
 ) -> BoxStream<'static, Result<Vec<TargetValue>, TargetError>> {
-    stream::once(async move {
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .fetch_all(&pool)
-            .await
-            .map_err(|e| TargetError::Query(e.to_string()))?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(decode_sqlite_row(&row, &cols)?);
+    async_stream::stream! {
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch(&pool);
+        loop {
+            match rows.try_next().await {
+                Ok(Some(row)) => yield decode_sqlite_row(&row, &cols),
+                Ok(None) => break,
+                Err(e) => {
+                    yield Err(TargetError::Query(e.to_string()));
+                    break;
+                }
+            }
         }
-        Ok::<_, TargetError>(out)
-    })
-    .map(|res| match res {
-        Ok(rows) => stream::iter(rows.into_iter().map(Ok)).left_stream(),
-        Err(e) => stream::once(async move { Err(e) }).right_stream(),
-    })
-    .flatten()
+    }
     .boxed()
 }
 
@@ -220,22 +253,19 @@ fn async_stream_pg(
     sql: String,
     cols: Vec<String>,
 ) -> BoxStream<'static, Result<Vec<TargetValue>, TargetError>> {
-    stream::once(async move {
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .fetch_all(&pool)
-            .await
-            .map_err(|e| TargetError::Query(e.to_string()))?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(decode_pg_row(&row, &cols)?);
+    async_stream::stream! {
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch(&pool);
+        loop {
+            match rows.try_next().await {
+                Ok(Some(row)) => yield decode_pg_row(&row, &cols),
+                Ok(None) => break,
+                Err(e) => {
+                    yield Err(TargetError::Query(e.to_string()));
+                    break;
+                }
+            }
         }
-        Ok::<_, TargetError>(out)
-    })
-    .map(|res| match res {
-        Ok(rows) => stream::iter(rows.into_iter().map(Ok)).left_stream(),
-        Err(e) => stream::once(async move { Err(e) }).right_stream(),
-    })
-    .flatten()
+    }
     .boxed()
 }
 
@@ -318,6 +348,91 @@ async fn fetch_pg_key_array(
             }
             sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
                 .bind(&texts)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Uuid(_)) => {
+            let mut ids = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Uuid(v) => ids.push(*v),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&ids)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Decimal(_)) => {
+            let mut vals = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Decimal(v) => vals.push(*v),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&vals)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Date(_)) => {
+            let mut vals = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Date(v) => vals.push(*v),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&vals)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Timestamp(_)) => {
+            let mut vals = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Timestamp(v) => vals.push(*v),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&vals)
+                .fetch_all(pool)
+                .await
+        }
+        Some(TargetValue::Timestamptz(_)) => {
+            let mut vals = Vec::with_capacity(keys.len());
+            for key in keys {
+                match key {
+                    TargetValue::Timestamptz(v) => vals.push(*v),
+                    _ => {
+                        return Err(TargetError::validation(
+                            "postgres hydrate keys must be homogeneous",
+                        ))
+                    }
+                }
+            }
+            sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+                .bind(&vals)
                 .fetch_all(pool)
                 .await
         }
