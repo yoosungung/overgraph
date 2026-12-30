@@ -58,15 +58,21 @@ SQLite의 날짜/UUID/DECIMAL 텍스트 컬럼은 매핑의 `table.columns[].typ
 
 | 메서드 | 호출자 | 동작 |
 |--------|--------|------|
-| `stream_view_columns` | `indexer` | 상한 없이 `sqlx::query(...).fetch(...)`로 `BoxStream<Result<Vec<TargetValue>>>` 반환 |
-| `hydrate_by_keys` | `engine` | 키 배열을 방언별 청킹해 조회. 단일 키는 SQLite `IN (?, ...)`(변수 수 상한 기준 분할) / Postgres `= ANY($1)`. Postgres 배열 타입은 키 `TargetValue`를 따른다: `Int` → `bigint[]`, `String` → `text[]`. 복합 키는 청크 `IN` 또는 `VALUES` 조인. `max_rows`·타임아웃 적용 |
+| `stream_view_columns` | `indexer` | 설계는 상한 없이 `sqlx::query(...).fetch(...)`로 `BoxStream<Result<Vec<TargetValue>>>`를 반환하는 것이다. 현재 구현은 `fetch_all()` 후 stream으로 감싼다. M8.5에서 행 단위 `fetch`로 맞춘다 |
+| `hydrate_by_keys` | `engine` | 키 배열을 방언별 청킹해 조회. 단일 키는 SQLite `IN (?, ...)`(변수 수 상한 기준 분할) / Postgres `= ANY($1)`. Postgres 배열 타입은 키 `TargetValue`를 따른다. 현재 구현은 `Int` → `bigint[]`, `String` → `text[]`만 받는다. M8.5에서 Uuid·Decimal·Date·Timestamp 키를 추가한다. 복합 키는 청크 `IN` 또는 `VALUES` 조인. `max_rows`·타임아웃 적용 |
 | `select_start_keys` | `engine` | 단일 변수 AND 푸시다운 조건을 바인드 파라미터로 적용해 시작 노드 키 목록 반환(`max_rows`·타임아웃 적용) |
-| `introspect` | `server` HTTP | SQLite `sqlite_master` table/view, Postgres `pg_class` table/view/matview와 `pg_attribute` 컬럼 조회 |
+| `introspect` | `server` HTTP | SQLite `sqlite_master` table/view, Postgres `pg_class` table/view/matview와 `pg_attribute` 컬럼 조회. 현재 Postgres 목록은 시스템 스키마를 빼지 않는다 |
+
+## 이후 (M8.5)
+
+- 풀에 `acquire_timeout`을 설정한다. 기본값은 질의 timeout 이하로 둔다.
+- Postgres 인덱서 스캔용으로 한 연결에서 `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`를 연다.
+- 실행 중 SELECT 취소의 정본 상한은 기존 `statement_timeout`이다.
 
 ## 이후 (M9)
 
-- `introspect_tables`/`introspect_table_columns`에 선택 `schema` 필터. Postgres 목록은 `{schema, name}`을 분리한다.
-- `sample_column(schema, table, column, limit)`: 읽기 전용, 식별자 인용, NULL 제외, `limit` 상한. 호출자 자유 SQL 없음.
+- `introspect_tables`/`introspect_table_columns`에 선택 `schema` 필터. Postgres 목록은 `{schema, name}`을 분리하고 `pg_catalog`·`information_schema`를 기본 제외한다.
+- `sample_column(schema, table, column, limit)`: 읽기 전용, 식별자 인용, NULL 제외, `limit` 상한. 호출자 자유 SQL 없음. `sample_enabled`가 꺼져 있으면 호출하지 않는다.
 
 ## 테스트 전략
 

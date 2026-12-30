@@ -41,24 +41,33 @@ cargo test -p overgraph-engine --test cypher_suite
   - `RETURN`: `<var>.<prop>` 프로젝션, WITH 이후 별칭, `DISTINCT`, 집계(`count(*)`, `count`, `sum`, `avg`, `collect`). 비집계 항목과 집계를 같이 쓰면 비집계 항목이 암시적 그룹 키다.
   - `ORDER BY` (`ASC`/`DESC`), `SKIP`, `LIMIT`, 스칼라·리스트·맵 파라미터 `$name`.
 - 즉시 거절: `CREATE`/`MERGE`/`SET`/`DELETE`/`REMOVE`, `RETURN *`, 상한 없는 `*`/`*1..`, 무방향 패턴, 다중 관계 타입, `RETURN n`(노드/관계 객체 반환), 다중 문장, `UNION`, `CALL`, `WITH *`.
+- 현재 구현은 파서 전에 `reject_writes`가 질의 문자열에서 `CREATE` 등 부분 문자열을 찾는다. `created_at`·`is_deleted`가 오탐된다. M8에서 이 검사를 제거하고 파서 거절만 남긴다.
 
 ## 이후 (M8)
 
 - `UNION` / `UNION ALL` 파서·실행. 팔마다 독립 실행 후 열 이름 일치 검사. `UNION`은 중복 행 제거.
 - `count(DISTINCT …)`, `min`, `max` 평가.
 - `WHERE` `CONTAINS`, `ENDS WITH`.
+- `Cell`은 `TargetValue`의 Decimal·Date·Timestamp·Timestamptz·Uuid·List를 보존한다. `collect()`는 리스트다.
+- `WITH DISTINCT`·결과 `DISTINCT`·암시적 그룹은 값 동등과 해시로 처리한다.
 - 스키마 인트로스펙트 함수(`labels`/`properties`/`type`)는 넣지 않는다. 발견은 매핑 카탈로그다.
 - `*min..max`는 계속 reachability. trail 다중도로 바꾸지 않는다.
-- 실행 중 취소 플래그. 서버 `RESET`이 엔진 timeout과 같이 질의를 끊을 수 있게 한다.
+
+## 이후 (M8.5)
+
+- `Engine`은 `GenerationStore`를 들고 질의마다 `pin_current`로 디스크를 다시 읽지 않는다.
+- 탐색이 끝난 뒤 라벨·관계별 고유 키를 모아 `hydrate_by_keys`로 수화한다. 키만 반환하고 잔여 필터가 없으면 수화를 생략한다.
+- 타깃에 없는 키의 결과 행은 제외하고 경고·카운터를 남긴다.
+- 스캔 엣지·중간 행 예산. 초과 시 실패.
+- 실행 중 취소 플래그. 서버 `RESET`이 timeout과 같이 탐색·평가 루프를 끊는다.
 
 ## 이후 (M12)
 
 - 양끝 ordinal이 고정된 1-hop은 이웃 열거 대신 존재 검사.
-- 스캔 엣지·중간 행 예산.
 
 ## 바인딩 · 플래닝 · 실행
 
-1. **세대 고정**: 질의 시작 시 `GenerationStore::pin(target)`으로 `Arc<PinnedGeneration>`을 확보한다. 이후 바인딩과 수화는 모두 이 세대의 `mapping.json`만 본다.
+1. **세대 고정**: 설계 목표는 질의 시작 시 `GenerationStore::pin(target)`으로 `Arc<PinnedGeneration>`을 확보하는 것이다. 현재 구현은 질의마다 `pin_current`로 세대를 다시 로드한다. M8.5에서 캐시로 맞춘다. 이후 바인딩과 수화는 모두 이 세대의 `mapping.json`만 본다.
 2. **바인딩(`binder.rs`)**:
    - 라벨 생략 노드는 연결된 엣지 정의의 `from`/`to` 라벨에서 추론한다.
    - `node.key` 컬럼은 `properties`에 중복 기재되지 않아도 속성으로 조회·반환할 수 있다.
@@ -66,7 +75,7 @@ cargo test -p overgraph-engine --test cypher_suite
 3. **플래닝(`planner.rs`)**:
    - 인라인 키 또는 단일 변수 `AND` 조건이 있는 노드를 시작점으로 선택한다(도착점 시작이면 `EdgeIndex::reverse` `OnceLock` 전치 사용).
    - 단일 변수 `AND` conjunct만 타깃 `select_start_keys`로 푸시다운하고, `OR`/`NOT`/변수 간 비교는 수화 후 잔여 필터로 둔다.
-   - 키 컬럼만 반환하고 잔여 필터·수화 대상 엣지 속성이 없으면 타깃 수화를 생략한다.
+   - 키 컬럼만 반환하고 잔여 필터·수화 대상 엣지 속성이 없으면 타깃 수화를 생략한다. 현재 구현은 이 생략과 배치 수화를 하지 않는다. M8.5에서 맞춘다.
    - `ORDER BY`가 있으면 CSC 단계에서 조기 절단하지 않고 수화·필터 후 정렬한다.
 4. **탐색(`traverse.rs`)**:
    - 1-hop(M4)과 고정 길이 방향성 체인 `MATCH`(M5)는 단계별 `dst_ord`와 `edge_ord` 쌍을 그대로 유지해 멀티엣지 카디널리티와 속성 매칭을 보존한다.

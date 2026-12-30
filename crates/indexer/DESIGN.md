@@ -22,7 +22,7 @@ OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 
 | 파일 | 책임 |
 |------|------|
-| `src/cli.rs` | CLI 인자 파싱(`--help` exit 0, 인자 오류 exit 2) |
+| `src/cli.rs` | CLI 인자 파싱(`--help` exit 0, 인자 오류 exit 2). M8.5에서 `list-generations`·`rollback` |
 | `src/lock.rs` | `<index-root>/<target>/.build.lock` 배타 락 획득/해제 |
 | `src/build.rs` | 6단계 빌드·검증·인코딩·게시 파이프라인 |
 | `src/report.rs` | 빌드 요약(세대 id, 노드/엣지 수, 소요 시간, 실패 원인) 구조화 출력 |
@@ -39,15 +39,16 @@ OVERGRAPH_DART_URL=postgres://... cargo test -p overgraph-server --test dart_e2e
 - `--timeout-ms <N>`: Postgres `statement_timeout`. 기본값 0은 제한 없음(대용량 dart view 빌드용).
 - `--dry-run`: 검증과 카운트 집계만 수행하고 세대 게시·`current` 교체 생략.
 - `-h` / `--help`: stdout 도움말 출력 후 exit 0.
+- M8.5: `list-generations --target <id>`는 보존 세대와 `current`를 출력한다. `rollback --target <id> --generation <id>`는 해당 세대가 있고 검증되면 `current`만 원자 교체한다. 없는 세대는 실패하고 `current`를 바꾸지 않는다.
 
 ## 빌드 파이프라인 (`build.rs`)
 
 1. **락 획득**: `<index-root>/<target>/.build.lock` 배타 락을 잡아 동일 타깃의 동시 빌드를 차단한다.
-2. **매핑 스냅샷**: `CatalogStore::open_read_only`로 열고 `export_target_bundle(target)`으로 해당 타깃의 매핑과 `mapping_hash`를 확보한다.
-3. **노드 키 적재**: 라벨별 `stream_view_columns`로 키 컬럼만 스트리밍 읽기 → `NULL` 거절 → canonical key 정렬 및 중복 거절 → 임시 세대 디렉터리에 `keys/<label>` 기록 및 메모리 `HashMap<CanonicalKey, u32>` 구성.
+2. **매핑 스냅샷**: `CatalogStore::open_read_only`로 열고 `export_target_bundle(target)`으로 해당 타깃의 매핑과 `mapping_hash`를 확보한다. 카탈로그 파일은 서버와 같은 호스트에 있어야 한다.
+3. **노드 키 적재**: 라벨별 `stream_view_columns`로 키 컬럼만 스트리밍 읽기 → `NULL` 거절 → canonical key 정렬 및 중복 거절 → 임시 세대 디렉터리에 `keys/<label>` 기록. 엣지 끝점 조회는 기록한 `KeyTable`의 이진 탐색을 쓰고, 같은 키의 `HashSet`+`Vec`+clone+`HashMap` 복제는 M8.5에서 제거한다. Postgres는 빌드 시작 시 `REPEATABLE READ READ ONLY` 트랜잭션을 열고 노드·엣지 스캔이 끝날 때까지 유지한다.
 4. **엣지 스트리밍 변환**: 관계별 `stream_view_columns`로 `(from_key, to_key, edge_key?)` 스트리밍 읽기 →
    - 양끝 `u32` ordinal 변환(미존재 시 `DanglingEndpoint` 실패).
    - `edge.key`가 있으면 `NULL`·중복 거절 및 `edges/<rel-type>.keys` 기록.
    - `(from_ord, to_ord, edge_ord)` 튜플을 정렬해 `<rel-type>.csc` 기록.
-5. **원자 게시**: `.pin.lock`·`mapping.json`·`manifest`(파일 체크섬·`mapping_hash` 포함) 기록 → `--dry-run`이 아니면 `atomic_swap_current` 실행. 중간 단계 실패 시 임시 세대 디렉터리를 정리하고 `current`는 그대로 둔다.
+5. **원자 게시**: `.pin.lock`·`mapping.json`·`manifest`(파일 체크섬·`mapping_hash` 포함) 기록 → `--dry-run`이 아니면 `atomic_swap_current` 실행. 중간 단계 실패 시 임시 세대 디렉터리를 정리하고 `current`는 그대로 둔다. 세대 id는 millis 단독이 아니라 UTC 시각과 짧은 고유 접미사다(M8.5). `mapping.json` `fsync`는 M8.5에서 게시 전에 수행한다.
 6. **GC 및 리포트**: `current`와 최근 `--retain`개 세대를 보존하고, 삭제 후보 중 `.pin.lock` 비블로킹 배타 락 획득에 실패한(활성 pin 중인) 세대는 건너뛴 뒤 나머지를 삭제하고 빌드 리포트를 출력한다.

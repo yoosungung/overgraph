@@ -23,7 +23,7 @@ cargo test -p overgraph-index
 | `src/csc.rs` | `CompactCsr`, `EdgeIndex`(디스크 정방향 + `OnceLock` 역방향 전치), 인코더/디코더 |
 | `src/manifest.rs` | `manifest` JSON 직렬화, SHA-256 체크섬, `mapping.json` 검증 |
 | `src/publish.rs` | 파일 `fsync` → `current.tmp.<pid>` → `rename` → 디렉터리 `fsync`, 최근 N세대 및 활성 pin 제외 GC |
-| `src/loader.rs` | `GenerationStore` (`Arc<PinnedGeneration>` 캐시, `.pin.lock` 공유 락 보유, `current` 변경 감지) |
+| `src/loader.rs` | 현재는 `pin_current`가 호출마다 세대 파일을 읽고 체크섬을 다시 계산한다. M8.5에서 `GenerationStore` (`Arc<PinnedGeneration>` 캐시, `.pin.lock` 공유 락 보유, `current` 변경 감지)를 넣는다 |
 
 ## 디렉터리 레이아웃 (`layout.rs`)
 
@@ -68,6 +68,7 @@ cargo test -p overgraph-index
 
 - `manifest` 필수 필드: `format_version`, `generation_id`, `target`, `built_at`, `mapping_hash`, `node_counts`, `edge_counts`, `file_checksums`.
 - 로드 시 `manifest.mapping_hash == sha256(mapping.json)`과 파일별 체크섬·배열 경계를 검증하고, 실패하면 `IndexError::Corrupt`를 반환한다.
-- `publish.rs`: 게시 시 세대 디렉터리에 `.pin.lock` 파일을 함께 생성한다. 모든 세대 파일 기록·`fsync` 후 `current.tmp.<pid>` 쓰기·`fsync` → `rename` → `<target>/` 디렉터리 `fsync`.
-- `GenerationStore`: 타깃별 최신 `Arc<PinnedGeneration>`을 캐시해 진행 중 질의는 기존 세대를 끝까지 본다. `GenerationStore::pin`은 `PinnedGeneration` 안에 `.pin.lock`의 공유 어드바이저리 락(`flock(LOCK_SH)`)을 보유해 `Arc<PinnedGeneration>`이 drop될 때(또는 프로세스 종료 시 커널이) 자동 해제되도록 한다.
+- `publish.rs`: 게시 시 세대 디렉터리에 `.pin.lock` 파일을 함께 생성한다. `keys/*`·`.csc`·`edges/*.keys`는 기록 시 파일 `sync_all`을 한다. 현재 `mapping.json`은 `fs::write`만 하고, `manifest`는 기록 후 호출자가 `sync_all`한다. M8.5에서 `mapping.json`과 세대 디렉터리 `fsync`까지 맞춘 뒤 `current.tmp.<pid>` 쓰기·`fsync` → `rename` → `<target>/` 디렉터리 `fsync`.
+- `GenerationStore`(M8.5): 타깃별 최신 `Arc<PinnedGeneration>`을 캐시해 진행 중 질의는 기존 세대를 끝까지 본다. `GenerationStore::pin`은 `PinnedGeneration` 안에 `.pin.lock`의 공유 어드바이저리 락(`flock(LOCK_SH)`)을 보유해 `Arc<PinnedGeneration>`이 drop될 때(또는 프로세스 종료 시 커널이) 자동 해제되도록 한다. 캐시 hit에서는 파일 체크섬을 다시 계산하지 않는다. 로드 시 검증은 캐시 miss 때만 한다.
+- 역방향 `OnceLock` 전치는 기본이 첫 역방향 탐색이다. M8.5 설정으로 로드 시 eager 전치를 켤 수 있다.
 - GC(`publish.rs`): `current`와 최근 `retain`개 세대를 보존하고, 그 밖의 삭제 후보에 대해 `.pin.lock` 비블로킹 배타 락(`flock(LOCK_EX | LOCK_NB)`)을 시도해 `WouldBlock`(다른 프로세스가 pin 중)이면 삭제를 건너뛴다.
